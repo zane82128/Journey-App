@@ -99,3 +99,11 @@
 @media(min-width:64rem) { .planner-main .trip-workspace .trip-guide-grid { grid-template-columns:repeat(5,minmax(0,1fr)); } }
 @media(max-width:22rem) { .planner-main .trip-workspace .trip-places { padding:.4rem; } .planner-main .trip-places-heading h2 { font-size:1.05rem; } }
 .guide-filters { min-width:0; max-width:100%; }
+
+.guide-preview { scroll-margin-block:5rem; }
+.guide-preview-list { max-height:min(42dvh,24rem); overflow:auto; overscroll-behavior:contain; margin-block:.6rem; padding:.5rem .7rem; border:1px solid var(--theme-border); border-radius:12px; background:var(--theme-surface-muted); }
+.guide-preview-list li label { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; min-height:44px; }
+.guide-preview-list input[type="checkbox"] { width:20px; height:20px; flex:none; }
+.trip-guide-card-link { position:relative; z-index:1; margin:.25rem .5rem .65rem; }
+.trip-guide-card-link button { min-height:44px; }
+.trip-guide-card-link label,.trip-guide-card-link select { display:block; width:100%; min-width:0; }

@@ -11,7 +11,7 @@ try {
     page.setDefaultTimeout(12000)
     page.on('pageerror', error => console.error('Page error', error.message))
     await page.route(png, route => route.fulfill({ body: poster, contentType: 'image/png' }))
-    await page.goto(base + '#trips')
+    await page.goto(base + '#trips', {waitUntil:'domcontentloaded',timeout:30000})
     if (!name) return { page }
     const uid = await page.evaluate(async ({ base, name }) => {
       const { connection } = await import(base + 'src/services/sharedItinerary.ts')
@@ -111,20 +111,33 @@ try {
   await page.getByRole('button', { name: '復原', exact: true }).click()
   assert.equal(await cards.count(), originalCount)
   assert.equal(await page.getByRole('button', { name: '調整順序', exact: true }).count(), 0)
-  await page.getByLabel('排序', { exact: true }).selectOption('manual')
+  const sort = page.getByLabel('排序', { exact: true })
+  await expect(page.locator('.stop-reorder-grip')).toHaveCount(0)
+  await sort.selectOption('manual')
+  await expect(page.getByText('拖曳右側把手調整順序', { exact:true })).toBeVisible()
+  await sort.selectOption('time')
+  const switchOrder = page.getByRole('dialog', { name:'確認操作' })
+  await switchOrder.getByRole('button', { name:'取消', exact:true }).click()
+  await expect(switchOrder).toBeHidden()
+  await expect(sort).toHaveValue('manual')
   const sortTitles = await cards.locator('.trip-stop-title').allTextContents()
-  const grip = cards.first().locator('.planner-stop-content')
-  await grip.scrollIntoViewIfNeeded()
+  const grip = cards.first().locator('.stop-reorder-grip')
+  await grip.evaluate(element => element.scrollIntoView({block:'center',behavior:'instant'}))
   const gripBounds = await grip.boundingBox()
+  assert.equal(gripBounds.width, 44)
+  assert.equal(gripBounds.height, 44)
   const secondBounds = await cards.nth(1).boundingBox()
   const gripX = gripBounds.x + gripBounds.width / 2, gripY = gripBounds.y + gripBounds.height / 2
   const endY = secondBounds.y + secondBounds.height / 2 + 12
+  const hit = await page.evaluate(({x,y}) => document.elementFromPoint(x,y)?.closest('button')?.outerHTML, {x:gripX,y:gripY})
+  assert.match(hit ?? '', /stop-reorder-grip/, JSON.stringify({hit,gripX,gripY}))
   await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: gripX, y: gripY }] })
-  await page.waitForTimeout(400)
+  await expect(cards.first()).toHaveAttribute('data-direct-sorting','true')
   for (let step = 1; step <= 12; step++) {
     await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: gripX, y: gripY + (endY - gripY) * step / 12 }] })
     await page.waitForTimeout(16)
   }
+  await expect(page.locator('.planner-timeline:visible [data-stop-drop]')).toHaveCount(1)
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   assert.deepEqual(await cards.locator('.trip-stop-title').allTextContents(), [sortTitles[1], sortTitles[0], ...sortTitles.slice(2)])
   await cards.nth(1).getByRole('button', {name:/編輯行程項目/}).click()
@@ -133,6 +146,25 @@ try {
   assert.deepEqual(await cards.locator('.trip-stop-title').allTextContents(), sortTitles)
   await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false })
   await touch.detach()
+  const keyboardGrip = cards.first().getByRole('button', { name:/調整順序/ })
+  await keyboardGrip.press('ArrowDown')
+  await expect(cards.locator('.trip-stop-title')).toHaveText([sortTitles[1], sortTitles[0], ...sortTitles.slice(2)])
+  await cards.nth(1).getByRole('button', { name:/調整順序/ }).press('ArrowUp')
+  await expect(cards.locator('.trip-stop-title')).toHaveText(sortTitles)
+  await grip.evaluate(element => element.scrollIntoView({block:'center',behavior:'instant'}))
+  await cards.first().locator('xpath=..').evaluate(element =>
+    Promise.allSettled(element.getAnimations({subtree:true}).map(animation => animation.finished)))
+  const mouseGrip = await grip.boundingBox()
+  const mouseTarget = await cards.nth(1).boundingBox()
+  await page.mouse.move(mouseGrip.x + mouseGrip.width / 2, mouseGrip.y + mouseGrip.height / 2)
+  await page.mouse.down()
+  await expect(cards.first()).toHaveAttribute('data-direct-sorting','true')
+  await page.mouse.move(mouseGrip.x + mouseGrip.width / 2, mouseTarget.y + mouseTarget.height / 2 + 10, { steps:10 })
+  await expect(page.locator('.planner-timeline:visible [data-stop-drop]')).toHaveCount(1)
+  await page.mouse.up()
+  await expect(cards.locator('.trip-stop-title')).toHaveText([sortTitles[1], sortTitles[0], ...sortTitles.slice(2)])
+  await cards.nth(1).getByRole('button', { name:/調整順序/ }).press('ArrowUp')
+  await expect(cards.locator('.trip-stop-title')).toHaveText(sortTitles)
   await page.getByRole('button', {name:'當日設定', exact:true}).click()
   const dayDialog = page.getByRole('dialog', {name:'當日設定'})
   await dayDialog.getByLabel('住宿', {exact:true}).fill('測試住宿')
@@ -144,6 +176,7 @@ try {
   let verifyCalls = 0
   let requestsBeforeReload = 0
   let completed = false
+  let includeAmbiguousSuggestions = true
   await page.route('**/inventory-guide', () => { throw new Error('Local inventory should skip Groq') })
   await page.route('**/research-trip-places', route => {
     const { candidates, tavilyAllowance, collectOnly } = JSON.parse(route.request().postDataJSON().text)
@@ -171,13 +204,17 @@ try {
     return route.fulfill({ json: { unavailable: [], places: tokens.map((token, index) => ({
       index, name: token, category: 'attraction', description: token + ' 測試介紹', websiteUrl: 'https://example.com/guide',
       imageUrl: png, photoCreditUrl: 'https://commons.wikimedia.org/wiki/File:Test.jpg', photoSource: 'Photo CC BY 4.0',
+      ...(includeAmbiguousSuggestions && /三十六古街/.test(token) ? { suggestions: ['越南北部', '河粉'].map(name => ({
+        name, category:'attraction', description:'測試候選', websiteUrl:'https://example.com/guide', address:'',
+      })) } : {}),
     })) } })
   })
   const readTrip = () => page.evaluate(async ({base,id}) => {
     const {connection} = await import(base+'src/services/sharedItinerary.ts')
     const {firestore,db} = await connection
     const {revision,days,places,startDate,endDate} = (await firestore.getDocFromServer(firestore.doc(db,'trips',id))).data()
-    return {revision,days,places,startDate,endDate}
+    const activity = await firestore.getDocsFromServer(firestore.collection(db,'tripActivities',id,'entries'))
+    return {revision,days,places,startDate,endDate,activityIds:activity.docs.map(doc => doc.id).sort()}
   }, {base,id})
   await page.getByRole('status').filter({hasText:/^儲存中…$/}).waitFor({state:'hidden'})
   const before = await readTrip()
@@ -191,6 +228,9 @@ try {
   })
   assert.equal(await page.locator('.trip-guide-card').getByAltText(/河內大教堂/).count(), 0)
   assert.deepEqual(await readTrip(), before)
+  await expect(preview.getByRole('checkbox',{name:/越南北部/}).first()).not.toBeChecked()
+  await expect(preview.getByRole('checkbox',{name:/河粉/}).first()).not.toBeChecked()
+  includeAmbiguousSuggestions = false
   await preview.getByRole('button',{name:'取消預覽',exact:true}).click()
   await preview.waitFor({state:'hidden'})
   assert.deepEqual(await readTrip(), before)

@@ -6,7 +6,7 @@ import { closeDialog } from '../../shared/motion'
 import { MapLink } from '../../shared/components'
 import TripGuideResearch from './TripGuideResearch'
 import './tripGuide.css'
-import { guideStatuses, httpsLink, mapsLink, maxTripPlaces, placeCategories, type TripDay, type TripPlace } from '../trips/trips'
+import { guideStatuses, httpsLink, mapsLink, maxTripPlaces, orderedStops, placeCategories, type TripDay, type TripPlace } from '../trips/trips'
 
 export function PlacePhoto({ place }: { place: TripPlace }) {
   const src = httpsLink(place.imageUrl)
@@ -93,7 +93,7 @@ export function PlacesPanel({ places, selected, select, days, showStop, editing,
     <label className="guide-search"><Search size={20} aria-hidden="true"/><input type="search" aria-label="搜尋地點" placeholder="搜尋地點、地區或地址" value={query} onChange={event=>setQuery(event.target.value)}/>{query && <button type="button" aria-label="清除搜尋" onClick={()=>setQuery('')}><X size={18}/></button>}</label>
     <div className="guide-filters" role="group" aria-label="地點分類">{guideFilters.map(({key,label,icon:Icon})=><button key={key} type="button" aria-pressed={filter===key} onClick={()=>setFilter(key)}><Icon size={17} aria-hidden="true"/>{label}</button>)}</div>
     {!places.length && <div><p>{editing ? '新增景點或餐廳，或從每日行程連結已有的項目。' : '這趟旅程還沒有景點或餐廳介紹。'}</p>
-      {editing && !draft && <button type="button" className="map" onClick={editing.add}>新增第一個地點</button>}
+      {editing && !draft && <button type="button" className="button" onClick={editing.add}><Plus size={18} aria-hidden="true"/>新增第一個地點</button>}
     </div>}
     {places.length > 0 && <GuideSections places={places} filter={filter} query={query} days={days} showStop={showStop}
       editPlace={editing ? id => {
@@ -174,6 +174,7 @@ function GuideSections({ places, filter, query, ...actions }: GuideActions & { p
 
 function GuideCard({ place, ...actions }: GuideActions & { place: TripPlace }) {
   const [open, setOpen] = useState(false)
+  const [linking, setLinking] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const photoOrigin = useRef<DOMRect | null>(null)
   const category = place.guideKind === 'region' ? '旅遊地區'
@@ -190,6 +191,13 @@ function GuideCard({ place, ...actions }: GuideActions & { place: TripPlace }) {
       aria-label={`查看詳細資料：${place.name || '未命名地點'}`} onClick={() => { photoOrigin.current = trigger.current?.closest('.trip-guide-card')?.querySelector('img')?.getBoundingClientRect() ?? null; setOpen(true) }}>
       <ChevronRight size={18} aria-hidden="true" />
     </button>
+    {actions.linkPlace && !place.guidePendingSuggestion && <div className="trip-guide-card-link">
+      <button className="map" type="button" aria-expanded={linking} onClick={() => setLinking(value => !value)}>加入行程</button>
+      {linking && <PlaceLinkChooser days={actions.days} onLink={(dayId, stopId) => {
+        actions.linkPlace?.(place.id, dayId, stopId)
+        setLinking(false)
+      }} />}
+    </div>}
     {open && <GuideDetails photoOrigin={photoOrigin.current} place={place} category={category} {...actions} onClose={() => {
       setOpen(false)
       trigger.current?.focus({ preventScroll: true })
@@ -197,13 +205,27 @@ function GuideCard({ place, ...actions }: GuideActions & { place: TripPlace }) {
   </article>
 }
 
+function PlaceLinkChooser({ days, onLink }: { days: TripDay[]; onLink: (dayId: string, stopId: string) => void }) {
+  const [selection, setSelection] = useState('')
+  const options = days.flatMap((day, index) => orderedStops({ ...day, stopOrder: 'time' }).filter(stop => !stop.placeId)
+    .map(stop => ({ dayId: day.id, stopId: stop.id, label: `Day ${index + 1} · ${stop.time || '未定'} · ${stop.title}` })))
+  const target = options.find(item => `${item.dayId}/${item.stopId}` === selection)
+  return options.length > 0 ? <div className="actions trip-guide-schedule">
+    <label>連結到行程 <select aria-label="連結到行程" value={selection} onChange={event => setSelection(event.target.value)}>
+      <option value="">選擇日期與項目</option>
+      {options.map(item => <option key={`${item.dayId}/${item.stopId}`} value={`${item.dayId}/${item.stopId}`}>{item.label}</option>)}
+    </select></label>
+    <button type="button" className="map" disabled={!target} onClick={() => {
+      if (target) onLink(target.dayId, target.stopId)
+    }}>連結</button>
+  </div> : <p>目前沒有可連結的行程項目。</p>
+}
+
 function GuideDetails({ place, category, days, showStop, editPlace, addRecommendation, linkPlace, onClose, photoOrigin }: GuideActions & {
   place: TripPlace; category: string; onClose: () => void; photoOrigin: DOMRect | null
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [linkTarget, setLinkTarget] = useState('')
-  const linkOptions = days.flatMap((day, index) => day.stops.filter(stop => !stop.placeId)
-    .map(stop => ({ dayId: day.id, stopId: stop.id, name: `Day ${index + 1} · ${stop.title}` })))
+
   function photoMotion(element: HTMLDialogElement, exiting: boolean) {
     const image = element.querySelector<HTMLImageElement>('.trip-guide-dialog-body img')
     if (!image || !photoOrigin?.width || matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -275,16 +297,8 @@ function GuideDetails({ place, category, days, showStop, editPlace, addRecommend
         {website && <a className="map" href={website} target="_blank" rel="noreferrer">相關網站 <ArrowUpRight size={15} /></a>}
         {editPlace && <button type="button" className="map planner-secondary" onClick={() => go(() => editPlace(place.id))}>編輯地點</button>}
       </div>
-      {linkPlace && !place.guidePendingSuggestion && linkOptions.length > 0 && <div className="actions trip-guide-schedule">
-        <label>連結到行程 <select value={linkTarget} onChange={event => setLinkTarget(event.target.value)}>
-          <option value="">選擇日期與項目</option>
-          {linkOptions.map(({dayId, stopId, name}) => <option key={stopId} value={`${dayId}/${stopId}`}>{name}</option>)}
-        </select></label>
-        <button type="button" className="map" disabled={!linkTarget} onClick={() => {
-          const target = linkOptions.find(item => `${item.dayId}/${item.stopId}` === linkTarget)
-          if (target) go(() => linkPlace(place.id, target.dayId, target.stopId))
-        }}>連結</button>
-      </div>}
+      {linkPlace && !place.guidePendingSuggestion && <PlaceLinkChooser days={days}
+        onLink={(dayId, stopId) => go(() => linkPlace(place.id, dayId, stopId))} />}
       </section>
       {(regionDays.length > 0 || linkedStops.length > 0) && <section className="trip-guide-visit">
         <h3><CalendarDays size={19} aria-hidden="true" /> 旅程安排</h3>

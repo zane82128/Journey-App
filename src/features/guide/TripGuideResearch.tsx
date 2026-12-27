@@ -33,6 +33,7 @@ export default function TripGuideResearch({ days, places, destination, apply, he
   days: TripDay[]; places: TripPlace[]; destination: string; apply: (days: TripDay[], places: TripPlace[], inputKey: string) => boolean
 }) {
   const request = useRef<AbortController | null>(null)
+  const previewRegion = useRef<HTMLElement>(null)
   const [mode, setMode] = useState<'organize' | 'photos' | null>(null)
   const [preview, setPreview] = useState<{ days: TripDay[]; places: TripPlace[]; inputKey: string } | null>(null)
   const [excluded, setExcluded] = useState<Set<string>>(new Set())
@@ -45,6 +46,13 @@ export default function TripGuideResearch({ days, places, destination, apply, he
     request.current?.abort('itinerary-changed')
   }, [guideInput])
   useEffect(() => () => request.current?.abort(), [])
+  useEffect(() => {
+    const region = previewRegion.current
+    if (preview && region?.offsetParent) {
+      region.focus({ preventScroll: true })
+      region.scrollIntoView({ block: 'nearest' })
+    }
+  }, [preview])
 
   async function run(photoOnly: boolean) {
     if (request.current) return
@@ -175,10 +183,11 @@ export default function TripGuideResearch({ days, places, destination, apply, he
       }
       signal.throwIfAborted()
       if (workingDays !== days || workingPlaces !== places) {
-        const destinationName = destination.trim().toLocaleLowerCase()
+        const destinationNames = destination.split(/[、,，／/]/u).map(name => name.trim().normalize('NFKC').toLowerCase()).filter(Boolean)
         const existing = new Set(places.map(place => place.id))
         setExcluded(new Set(workingPlaces.filter(place => !existing.has(place.id) &&
-          (place.name.trim().toLocaleLowerCase() === destinationName || genericFood.test(place.name.trim())))
+          (destinationNames.includes(place.name.trim().normalize('NFKC').toLowerCase()) || genericFood.test(place.name.trim().normalize('NFKC'))
+            || (place.guideKind !== 'region' && place.guideStatus !== 'confirmed') || place.guidePendingSuggestion))
           .map(place => place.id)))
         setPreview({ days: workingDays, places: workingPlaces, inputKey: guideInput })
       }
@@ -222,13 +231,13 @@ export default function TripGuideResearch({ days, places, destination, apply, he
         <button className="map" type="button" onClick={() => setMode(null)}>取消</button>
       </div>
     </section>}
-    {preview && <section className="panel" aria-label="AI 整理預覽">
+    {preview && <section ref={previewRegion} tabIndex={-1} className="panel guide-preview" aria-label="AI 整理預覽">
       <h3>AI 整理預覽</h3>
       {stalePreview && <p role="alert">行程或地點已有更新，請重新整理後再套用。</p>}
       <p>套用前，原本的行程和地點資料會保留。</p>
       {preview.days.some((day, index) => JSON.stringify(day.stops) !== JSON.stringify(days[index]?.stops)) &&
         <p>套用時也會更新行程項目與地點資料的關聯。</p>}
-      {(() => {
+      <div className="guide-preview-list" role="group" aria-label="待套用變更" tabIndex={0}>{(() => {
         const before = new Map(places.map(place => [place.id, place]))
         const after = new Map(preview.places.map(place => [place.id, place]))
         const groups = [
@@ -253,7 +262,7 @@ export default function TripGuideResearch({ days, places, destination, apply, he
               {sources.length > 0 && <small> · {sources.join('、')}</small>}
             </label></li>
           })}</ul>}</div>)
-      })()}
+      })()}</div>
       <div className="actions">
         <button className="button" type="button" disabled={stalePreview} onClick={() => {
           if (preview.inputKey !== guideInput) return
