@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { importNotes, maxNotesLength, type TokenQuota } from '../../services/aiImport'
 import { Info, Sparkles, X } from 'lucide-react'
 import { AiRateLimitError } from '../../services/aiImport'
-import { createTrip, tripDate, tripLink, type TripDay, type TripSeed } from '../trips/trips'
+import { createTrip, tripDate, tripDateRangeError, tripLink, type TripDay, type TripSeed } from '../trips/trips'
 
 export default function AiTripImport({ uid, renderDay, close }: {
   uid: string; close: () => void; renderDay: (day: TripDay, change: (day: TripDay) => void) => ReactNode
@@ -73,6 +73,7 @@ export default function AiTripImport({ uid, renderDay, close }: {
 
   async function importTrip() {
     if (!preview || saving || loading) return
+    if (tripDateRangeError(preview.startDate)) { setError('請輸入有效的旅程日期。'); return }
     if (!preview.title.trim() || preview.days.some(day => day.stops.some(stop => !stop.title.trim()))) {
       setError('請填寫旅程名稱和每個行程項目的名稱。')
       return
@@ -93,7 +94,7 @@ export default function AiTripImport({ uid, renderDay, close }: {
       <div className="ai-quota-heading"><strong>AI 額度</strong><span className="ai-quota-value" role="status">{quota ? (quota.remaining > 0 && quota.remaining / quota.limit < .01 ? '<1%' : Math.floor(quota.remaining / quota.limit * 100) + '%') : quotaState === 'loading' ? '取得中…' : quotaState === 'limited' ? '暫時限流' : quotaState === 'unavailable' ? '無法取得' : '待取得'}</span>
         <details className="ai-quota-info" onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() } }}>
           <summary aria-label="AI 額度詳細資訊" title="AI 額度詳細資訊"><Info size={18}/></summary>
-          <div>Groq 共用 Token 額度。{quota ? `剩餘 ${quota.remaining.toLocaleString()} / ${quota.limit.toLocaleString()}。上次回應 ${new Date(quota.receivedAt).toLocaleTimeString('zh-TW')}` : '首次 AI 回應後顯示。'}</div>
+          <div>Groq 共用 Token 額度。{quota ? `剩餘 ${quota.remaining.toLocaleString()} / ${quota.limit.toLocaleString()}。上次回應 ${new Date(quota.receivedAt).toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})}` : '首次 AI 回應後顯示。'}</div>
         </details>
       </div>
       {quota ? <progress aria-label="AI 剩餘額度" max={quota.limit} value={quota.remaining}/> : <div className="ai-quota-track" aria-hidden="true"/>}
@@ -114,9 +115,9 @@ export default function AiTripImport({ uid, renderDay, close }: {
       <div className="form-grid">
         <label>旅程名稱<input value={preview.title} maxLength={100} onChange={event => setPreview({ ...preview, title: event.target.value })} /></label>
         <label>目的地<input value={preview.destination} maxLength={100} onChange={event => setPreview({ ...preview, destination: event.target.value })} /></label>
-        <label>出發日期<input type="date" value={preview.startDate} onChange={event => setPreview({ ...preview, startDate: event.target.value })} /></label>
+        <label>出發日期<input type="text" placeholder="YYYY/MM/DD" maxLength={10} value={preview.startDate.replaceAll('-', '/')} onChange={event => setPreview({ ...preview, startDate: event.target.value.replaceAll('/', '-') })} /></label>
       </div>
-      <div className="planner-dates" role="group" aria-label="選擇預覽日期">{preview.days.map((day, index) => <button key={day.id} type="button" aria-pressed={dayIndex === index} onClick={() => setDayIndex(index)}>Day {index + 1}<small>{tripDate(preview.startDate, index)}</small></button>)}</div>
+      <div className="planner-dates" role="group" aria-label="選擇預覽日期">{preview.days.map((day, index) => <button key={day.id} type="button" aria-pressed={dayIndex === index} onClick={() => setDayIndex(index)}>Day {index + 1}<small>{tripDate(preview.startDate, index) && new Intl.DateTimeFormat('zh-TW',{year:'numeric',month:'long',day:'numeric',weekday:'short',timeZone:'UTC'}).format(new Date(tripDate(preview.startDate,index)+'T00:00:00Z'))}</small></button>)}</div>
       <section className="panel"><h3>預覽 Day {dayIndex + 1}</h3>{renderDay(preview.days[dayIndex], day => setPreview({
         ...preview, days: preview.days.map((entry, index) => index === dayIndex ? day : entry),
       }))}</section>

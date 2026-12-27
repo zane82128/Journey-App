@@ -350,3 +350,6 @@ body:has(.date-order-dialog[open]) .day-order-toast {display:none;}
 }
 .trip-inline-editor { display:grid; gap:.5rem; padding:.5rem 0; }
 .trip-inline-editor textarea { width:100%; min-width:0; }
+
+.planner-main .stop-reorder-grip { color:#344e40; }
+.planner-main .stop-reorder-grip svg { width:30px; height:30px; stroke-width:3; }

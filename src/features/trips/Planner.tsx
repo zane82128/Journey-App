@@ -176,6 +176,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
   const [notice, setNotice] = useState('')
   const [preparingCover, setPreparingCover] = useState(false)
   const [splitOpen,setSplitOpen]=useState(false)
+  const [activityRequest, setActivityRequest] = useState(0)
   const [placeView, setPlaceView] = useState<string | null>(null)
   const [deletingTrip, setDeletingTrip] = useState(false)
   const [deleteTripError, setDeleteTripError] = useState('')
@@ -296,10 +297,10 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
       revealElement(stop ?? null, 'center')
     })
   }
-  function addRecommendation(place: TripPlace, dayId: string) {
+  function addRecommendation(place: TripPlace, dayId: string, time = '') {
     const target = shown.days.find(entry => entry.id === dayId)
-    if (!target || target.stops.length >= 40 || target.stops.some(stop => stop.placeId === place.id)) return
-    const stop = { ...emptyStop(), title: place.name, location: place.address, placeId: place.id }
+    if (!canEdit || conflict || recovery || !shown.places.some(item => item.id === place.id) || !target || target.stops.length >= 40) return
+    const stop = { ...emptyStop(), title: place.name, location: place.address, time, placeId: place.id, ...(place.category !== 'other' ? { category: place.category } : {}) }
     change({ days: shown.days.map(entry => entry.id === dayId ? { ...entry, stops: [...entry.stops, stop] } : entry),
       places: shown.places.map(entry => entry.id === place.id ? { ...entry, guideKind: 'scheduled' } : entry) })
     showGuideStop(dayId, stop.id)
@@ -617,8 +618,8 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
         <a className="trip-tool-icon" href="#trips" aria-label="回我的旅程" title="回我的旅程"><ArrowLeft size={22} aria-hidden="true" /></a>
         <h1 title={shown.title || current.title}>{shown.title || current.title}</h1>
         <div className="trip-toolbar-actions">
-          {accountControl.account?.allowed && <TripSharingNotifications key={accountControl.account.uid} uid={accountControl.account.uid}/>} 
-          {accountControl.account?.allowed && (isOwner || member) && <TripCompanions trip={current} account={accountControl.account} owner={isOwner} member={member} nicknames={nicknames}
+          {accountControl.account?.allowed && <TripSharingNotifications key={accountControl.account.uid} uid={accountControl.account.uid} onActivity={isOwner || member ? () => setActivityRequest(value => value + 1) : undefined}/>}
+          {accountControl.account?.allowed && (isOwner || member) && <TripCompanions activityRequest={activityRequest} trip={current} account={accountControl.account} owner={isOwner} member={member} nicknames={nicknames}
             retryNicknames={nicknameReadFailed ? () => {
               setNicknameReadFailed(false)
               setNicknameRetry(value => value + 1)
@@ -670,7 +671,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     {notice && !dirty && <p role="status" className="trip-toolbar-notice">{notice}</p>}
     {splitVisible && accountControl.account && <SplitPanel trip={current} account={accountControl.account} canEdit={isOwner || member?.role=== 'edit'} nicknames={nicknames ?? noTripNicknames} dayIndex={dayIndex}/>}
     {!splitVisible && isEditing && <fieldset disabled={!!recovery} className="planner-edit">
-      <div hidden={placeView === null}><PlacesPanel focusRequest={guideFocusRequest} editRequest={placeEditRequest} places={shown.places} selected={placeView ?? ''} days={shown.days} showStop={showGuideStop} select={setPlaceView} destination={shown.destination}
+      <div hidden={placeView === null}><PlacesPanel key={placeView === null || splitVisible ? 'closed' : 'open'} focusRequest={guideFocusRequest} editRequest={placeEditRequest} places={shown.places} selected={placeView ?? ''} days={shown.days} showStop={showGuideStop} select={setPlaceView} destination={shown.destination}
         editing={{ add: () => addPlace(), change: changePlace, remove: removePlace, count: placeUses, addRecommendation, linkPlace,
           draft: newPlace?.place, draftError: newPlaceError, changeDraft: place => setNewPlace(previous => previous && { ...previous, place }), cancelDraft: cancelNewPlace, saveDraft: saveNewPlace,
           applyGuide: (days, places, inputKey) => {

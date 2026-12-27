@@ -63,7 +63,7 @@ export function PlacesPanel({ places, selected, select, days, showStop, editing,
   editing?: { add: () => void; change: (place: TripPlace) => void; remove: (place: TripPlace) => void; count: (id: string) => number
     draft?: TripPlace; draftError?: string; changeDraft: (place: TripPlace) => void; cancelDraft: () => void; saveDraft: () => void
     linkPlace: (placeId: string, dayId: string, stopId: string) => void
-    applyGuide: (days: TripDay[], places: TripPlace[], inputKey: string) => boolean; addRecommendation: (place: TripPlace, dayId: string) => void }
+    applyGuide: (days: TripDay[], places: TripPlace[], inputKey: string) => boolean; addRecommendation: (place: TripPlace, dayId: string, time?: string) => void }
 }) {
   const draft = editing?.draft
   const place = draft ?? places.find(entry => entry.id === selected)
@@ -110,7 +110,7 @@ export function PlacesPanel({ places, selected, select, days, showStop, editing,
         <label>類別<select value={place.category} onChange={e => changePlace({ ...place, category: e.target.value as TripPlace['category'] })}>
           {Object.entries(placeCategories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
-        {aiImportEnabled && <PlaceResearch key={place.id} place={place} change={changePlace} />}
+        {aiImportEnabled && <PlaceResearch key={place.id} place={place} destination={destination} change={changePlace} />}
         <label className="wide">簡短介紹<textarea maxLength={1200} value={place.description ?? ''}
           onChange={e => changePlace({ ...place, description: e.target.value })} /></label>
         <label className="wide">相關網址<input type="url" maxLength={2048} value={place.websiteUrl ?? ''}
@@ -151,7 +151,7 @@ interface GuideActions {
   days: TripDay[]
   showStop: (dayId: string, stopId?: string) => void
   editPlace?: (id: string) => void
-  addRecommendation?: (place: TripPlace, dayId: string) => void
+  addRecommendation?: (place: TripPlace, dayId: string, time?: string) => void
   linkPlace?: (placeId: string, dayId: string, stopId: string) => void
 }
 
@@ -193,7 +193,7 @@ function GuideCard({ place, ...actions }: GuideActions & { place: TripPlace }) {
     </button>
     {actions.linkPlace && !place.guidePendingSuggestion && <div className="trip-guide-card-link">
       <button className="map" type="button" aria-expanded={linking} onClick={() => setLinking(value => !value)}>加入行程</button>
-      {linking && <PlaceLinkChooser days={actions.days} onLink={(dayId, stopId) => {
+      {linking && <PlaceLinkChooser days={actions.days} onCreate={(dayId, time) => { actions.addRecommendation?.(place, dayId, time); setLinking(false) }} onLink={(dayId, stopId) => {
         actions.linkPlace?.(place.id, dayId, stopId)
         setLinking(false)
       }} />}
@@ -205,20 +205,27 @@ function GuideCard({ place, ...actions }: GuideActions & { place: TripPlace }) {
   </article>
 }
 
-function PlaceLinkChooser({ days, onLink }: { days: TripDay[]; onLink: (dayId: string, stopId: string) => void }) {
+function PlaceLinkChooser({ days, onLink, onCreate }: { days: TripDay[]; onLink: (dayId: string, stopId: string) => void; onCreate?: (dayId: string, time: string) => void }) {
+  const [dayId, setDayId] = useState('')
+  const [time, setTime] = useState('')
   const [selection, setSelection] = useState('')
   const options = days.flatMap((day, index) => orderedStops({ ...day, stopOrder: 'time' }).filter(stop => !stop.placeId)
     .map(stop => ({ dayId: day.id, stopId: stop.id, label: `Day ${index + 1} · ${stop.time || '未定'} · ${stop.title}` })))
   const target = options.find(item => `${item.dayId}/${item.stopId}` === selection)
-  return options.length > 0 ? <div className="actions trip-guide-schedule">
+  return <div className="actions trip-guide-schedule">
+    {options.length > 0 && <>
     <label>連結到行程 <select aria-label="連結到行程" value={selection} onChange={event => setSelection(event.target.value)}>
       <option value="">選擇日期與項目</option>
       {options.map(item => <option key={`${item.dayId}/${item.stopId}`} value={`${item.dayId}/${item.stopId}`}>{item.label}</option>)}
     </select></label>
     <button type="button" className="map" disabled={!target} onClick={() => {
       if (target) onLink(target.dayId, target.stopId)
-    }}>連結</button>
-  </div> : <p>目前沒有可連結的行程項目。</p>
+    }}>連結</button></>}
+    {onCreate && <><label>選擇日期<select value={dayId} onChange={event => setDayId(event.target.value)}>
+      <option value="">請選擇日期</option>{days.map((day,index)=><option key={day.id} value={day.id} disabled={day.stops.length >= 40}>Day {index+1}</option>)}
+    </select></label><label>開始時間（選填）<input placeholder="HH:mm" maxLength={5} value={time} onChange={event=>setTime(event.target.value)}/></label>
+    <button type="button" className="button" disabled={!dayId || (!!time && !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(time))} onClick={()=>onCreate(dayId,time)}>新建行程項目</button></>}
+  </div>
 }
 
 function GuideDetails({ place, category, days, showStop, editPlace, addRecommendation, linkPlace, onClose, photoOrigin }: GuideActions & {
@@ -297,7 +304,7 @@ function GuideDetails({ place, category, days, showStop, editPlace, addRecommend
         {website && <a className="map" href={website} target="_blank" rel="noreferrer">相關網站 <ArrowUpRight size={15} /></a>}
         {editPlace && <button type="button" className="map planner-secondary" onClick={() => go(() => editPlace(place.id))}>編輯地點</button>}
       </div>
-      {linkPlace && !place.guidePendingSuggestion && <PlaceLinkChooser days={days}
+      {linkPlace && !place.guidePendingSuggestion && <PlaceLinkChooser days={days} onCreate={addRecommendation ? (dayId,time) => go(() => addRecommendation(place,dayId,time)) : undefined}
         onLink={(dayId, stopId) => go(() => linkPlace(place.id, dayId, stopId))} />}
       </section>
       {(regionDays.length > 0 || linkedStops.length > 0) && <section className="trip-guide-visit">
@@ -338,7 +345,7 @@ const researchErrors: Record<string, string> = {
   LOGIN_REQUIRED: '請重新登入 Google 後再試。',
 }
 
-function PlaceResearch({ place, change }: { place: TripPlace; change: (place: TripPlace) => void }) {
+function PlaceResearch({ place, destination, change }: { place: TripPlace; destination: string; change: (place: TripPlace) => void }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [source, setSource] = useState('')
@@ -362,13 +369,21 @@ function PlaceResearch({ place, change }: { place: TripPlace; change: (place: Tr
       const photoCreditUrl = httpsLink(result.photoCreditUrl)
       const photo = findPhoto && imageUrl && photoCreditUrl && result.photoSource
         ? { imageUrl, photoCreditUrl, photoSource: result.photoSource } : {}
-      change({ ...place, ...photo, description: place.description?.trim() ? place.description : result.description,
+      const query = [place.name.trim(), place.address.trim() || destination.trim()].filter(Boolean).join(' ')
+      const search = new URL('https://www.google.com/maps/search/')
+      search.searchParams.set('api', '1')
+      search.searchParams.set('query', query)
+      const mapUrl = place.mapUrl.trim() ? place.mapUrl : mapsLink(search.href)
+      change({ ...place, ...photo, mapUrl, description: place.description?.trim() ? place.description : result.description,
         websiteUrl: place.websiteUrl?.trim() ? place.websiteUrl : sourceUrl,
         researchSourceUrl: place.description?.trim() ? place.researchSourceUrl ?? '' : sourceUrl })
       setSource(sourceUrl)
-      setMessage(findPhoto && !photo.imageUrl
-        ? '已搜尋介紹與網址。這次沒有找到可使用的照片。請確認資料後儲存。'
-        : '已補上空白欄位。確認來源後，按「儲存旅程」。')
+      setMessage([
+        findPhoto && !photo.imageUrl ? '已搜尋介紹與網址。這次沒有找到可使用的照片。' : '已補上空白欄位。',
+        !place.address.trim() ? '來源未提供已核實的地址。' : '',
+        !place.mapUrl.trim() && mapUrl ? 'Google Maps 連結為搜尋結果，請確認地點。' : '',
+        '確認資料後儲存。',
+      ].filter(Boolean).join(' '))
     } catch (error) {
       setMessage(controller.signal.aborted ? '地點資料已更新，請重新搜尋。'
         : researchErrors[error instanceof Error ? error.message : ''] ?? 'AI 暫時無法補資料，請稍後再試。')

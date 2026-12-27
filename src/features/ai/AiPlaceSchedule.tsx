@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Sparkles } from 'lucide-react'
 import { AiResponseError, schedulePlace, type PlaceSuggestion } from '../../services/aiImport'
-import type { Trip } from '../trips/trips'
+import { mapsLink, parseStopTime, type Trip } from '../trips/trips'
 
 const errors: Record<string, string> = {
   INVALID_INPUT: '請貼上 Google Maps 的地點分享連結。',
@@ -29,6 +29,11 @@ export default function AiPlaceSchedule({ trip, saving, add, result }: {
   const [busy, setBusy] = useState(false)
   const [proposal, setProposal] = useState<{ trip: Trip; suggestion: PlaceSuggestion } | null>(null)
   const [error, setError] = useState('')
+  const [manual, setManual] = useState(false)
+  const [manualDay, setManualDay] = useState('')
+  const [manualTime, setManualTime] = useState('')
+  const [manualTitle, setManualTitle] = useState('')
+  const [failures, setFailures] = useState(0)
   const request = useRef<AbortController | null>(null)
 
   useEffect(() => () => request.current?.abort(), [trip, saving])
@@ -44,11 +49,20 @@ export default function AiPlaceSchedule({ trip, saving, add, result }: {
     try {
       const suggestion = await schedulePlace(link.trim(), trip, controller.signal)
       if (controller.signal.aborted) return
-      setProposal({ trip, suggestion })
+      if (!suggestion || typeof suggestion.title !== 'string' || !suggestion.title.trim()) throw new Error('INCOMPLETE_RESULT')
+      const parsedTime = typeof suggestion.time === 'string' ? parseStopTime(suggestion.time) : null
+      const validTime = !!parsedTime && (!parsedTime.end || parsedTime.end >= parsedTime.start)
+      const validDay = Number.isInteger(suggestion.day) && suggestion.day >= 0 && suggestion.day < trip.days.length && trip.days[suggestion.day].stops.length < 40
+      setProposal({ trip, suggestion: { ...suggestion, time: validTime ? suggestion.time : '' } })
+      setManualDay('')
+      setManualTime('')
+      setManual(!validTime || !validDay)
+      setFailures(0)
     } catch (cause) {
       if (controller.signal.aborted) setError('行程已更新，請用最新的行程重新安排。')
       else if (cause instanceof AiResponseError && cause.detail) setError(cause.detail)
       else setError(errors[cause instanceof Error ? cause.message : ''] ?? 'AI 暫時無法安排，請稍後再試。')
+      if (!controller.signal.aborted) setFailures(value => value + 1)
     } finally {
       request.current = null
       setBusy(false)
@@ -61,22 +75,38 @@ export default function AiPlaceSchedule({ trip, saving, add, result }: {
       <p>AI 會先上網核對地點與旅程區域，提出適合的日期與時間供你確認。請先移除其中的私人資料。</p>
       <label>Google Maps 地點連結
         <input type="url" inputMode="url" maxLength={2048} required value={link} disabled={busy}
-          onChange={event => setLink(event.target.value)} placeholder="https://maps.app.goo.gl/…" />
+          onChange={event => {setLink(event.target.value);setManual(false);setProposal(null);setFailures(0)}} placeholder="https://maps.app.goo.gl/…" />
       </label>
       <button className="button" aria-busy={busy} disabled={busy || !link.trim()}>{busy ? '正在安排…' : '安排到行程'}</button>
       {error && <p role="alert">{error}</p>}
     </form>
+    {error && failures >= 2 && !manual && <button type="button" className="map" onClick={() => { setManual(true);setManualDay('');setManualTime('');setManualTitle('') }}>自行加入行程</button>}
     {proposal?.trip === trip && <section className="ai-place-result" aria-label="安排建議">
-      <p><strong>{proposal.suggestion.title}</strong> · Day {proposal.suggestion.day + 1} · {proposal.suggestion.time}</p>
+      <p><strong>{proposal.suggestion.title}</strong>{!manual && ` · Day ${proposal.suggestion.day + 1} · ${proposal.suggestion.time}`}</p>
       <p>{proposal.suggestion.reason}</p>
       <div className="actions">
-        <button type="button" className="button" onClick={() => {
+        {!manual && <button type="button" className="button" onClick={() => {
           add(proposal.suggestion)
           setLink('')
           setProposal(null)
-        }}>加入行程</button>
+        }}>加入行程</button>}
         <button type="button" className="map" onClick={() => setProposal(null)}>取消建議</button>
       </div>
+    </section>}
+    {manual && (proposal?.trip === trip || (!proposal && failures >= 2)) && <section className="ai-place-result" aria-label="手動安排">
+      <p>請自行選擇日期與時間，確認後加入行程。</p>
+      {!proposal && <label>地點名稱<input value={manualTitle} maxLength={120} onChange={event=>setManualTitle(event.target.value)}/></label>}
+      <label>日期<select value={manualDay} onChange={event=>setManualDay(event.target.value)}>
+        <option value="">請選擇日期</option>{trip.days.map((day,index)=><option key={day.id} value={day.id} disabled={day.stops.length >= 40}>Day {index+1}</option>)}
+      </select></label>
+      <label>開始時間<input placeholder="HH:mm" maxLength={5} value={manualTime} onChange={event=>setManualTime(event.target.value)}/></label>
+      <button className="button" type="button" disabled={!manualDay || !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(manualTime) || (!proposal && (!manualTitle.trim() || !mapsLink(link)))} onClick={()=>{
+        const day = trip.days.findIndex(item=>item.id===manualDay)
+        if (day < 0 || trip.days[day].stops.length >= 40 || (proposal && proposal.trip !== trip)) return
+        add({ ...(proposal?.suggestion ?? {title:manualTitle.trim(),address:'',mapLink:mapsLink(link),reason:'自行安排'}),day,before:trip.days[day].stops.length,time:manualTime })
+        setProposal(null);setManual(false);setLink('');setFailures(0)
+      }}>加入行程</button>
+      <button className="map" type="button" onClick={()=>{setManual(false);setProposal(null)}}>取消</button>
     </section>}
     {result && <div className="ai-place-result">
       <p role="status"><strong>已加入 Day {result.day}</strong> · {[result.time, result.title].filter(Boolean).join(' · ')}</p>

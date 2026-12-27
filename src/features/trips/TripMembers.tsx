@@ -70,8 +70,8 @@ function TripNicknameForm({ tripId, uid, nicknames, initialName }: {
   </form>
 }
 
-export function TripCompanions({ trip, account, owner, member, nicknames, retryNicknames }: {
-  trip: Trip; account: Editor; owner: boolean; member: TripMember | null; nicknames: TripNicknames | null; retryNicknames?: () => void
+export function TripCompanions({ trip, account, owner, member, nicknames, retryNicknames, activityRequest }: {
+  trip: Trip; account: Editor; owner: boolean; member: TripMember | null; nicknames: TripNicknames | null; retryNicknames?: () => void; activityRequest?: number
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [members, setMembers] = useState<TripMember[]>([])
@@ -90,6 +90,10 @@ export function TripCompanions({ trip, account, owner, member, nicknames, retryN
     document.addEventListener('visibilitychange', beat)
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', beat) }
   }, [trip.id])
+  useEffect(() => {
+    if (!activityRequest) return
+    setHistory(true);setOpened(true);dialog.current?.showModal()
+  }, [activityRequest])
   useEffect(() => opened && history ? watchActivities(trip.id, setActivities, () => setError('無法讀取活動紀錄。')) : undefined, [opened, history, trip.id])
   const ownerPresence = presence.find(entry=>entry.uid===trip.owner)
   const ownerName = nicknames?.get(trip.owner) || (owner ? account.displayName || account.email : ownerPresence?.name || '旅程建立者')
@@ -116,7 +120,7 @@ export function TripCompanions({ trip, account, owner, member, nicknames, retryN
       <div className="companion-content">
         <header><h2>旅伴管理</h2><button type="button" className="icon-button" aria-label="關閉旅伴管理" onClick={()=>closeDialog(dialog.current)}><X size={22}/></button></header>
         <div className="companion-tabs"><button type="button" aria-pressed={!history} onClick={()=>setHistory(false)}><Users size={17}/>成員 {people.length}</button><button type="button" aria-pressed={history} onClick={()=>setHistory(true)}><Clock3 size={17}/>活動紀錄</button></div>
-        {history ? <div className="companion-history">{events.length ? events.map(item=><div key={item.key}><strong>{item.name}</strong><span>{item.summary}</span><small>{item.at ? new Intl.DateTimeFormat('zh-TW', {dateStyle:'medium',timeStyle:'short'}).format(item.at) : '剛剛'}</small></div>) : <p>尚無活動紀錄</p>}</div> : <>
+        {history ? <div className="companion-history">{events.length ? events.map(item=><div key={item.key}><strong>{item.name}</strong><span>{item.summary}</span><small>{item.at ? new Intl.DateTimeFormat('zh-TW', {year:'numeric',month:'long',day:'numeric',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(item.at) : '剛剛'}</small></div>) : <p>尚無活動紀錄</p>}</div> : <>
           {retryNicknames ? <div className="companion-nickname">
             <p role="alert">無法讀取旅程暱稱。</p>
             <button type="button" className="map" onClick={retryNicknames}>重新讀取暱稱</button>

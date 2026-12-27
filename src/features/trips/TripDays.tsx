@@ -693,6 +693,7 @@ function TimelineStop({ stop, place, openPlace, edit, revealed = 0, reveal, remo
         {direct && edit && <button type="button" className="map" onClick={edit}><Pencil size={16}/>編輯行程</button>}
         {address && <p><MapPin size={14} aria-hidden="true" /> {address}</p>}
         {stop.note && <p className="trip-stop-note">{stop.note}</p>}
+        {place && <p><strong>地點</strong> {place.name}</p>}
         {place?.description && <p>{place.description}</p>}
         {!address && !stop.note && !place?.description && <p>尚未填寫詳細資料。</p>}
         {place && openPlace && <button className="map" type="button" onClick={() => openPlace(place.id)}>地點介紹與來源</button>}
