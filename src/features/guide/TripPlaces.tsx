@@ -57,8 +57,8 @@ function Photo({ src, place }: { src: string; place: TripPlace }) {
   </figure>
 }
 
-export function PlacesPanel({ places, selected, select, days, showStop, editing, destination = '', editRequest = 0, focusRequest = 0 }: {
-  places: TripPlace[]; editRequest?: number; focusRequest?: number; selected: string; select: (id: string) => void; destination?: string
+export function PlacesPanel({ places, selected, select, days, showStop, editing, destination = '', editRequest = 0, focusRequest = 0, active = true }: {
+  places: TripPlace[]; active?: boolean; editRequest?: number; focusRequest?: number; selected: string; select: (id: string) => void; destination?: string
   days: TripDay[]; showStop: (dayId: string, stopId?: string) => void
   editing?: { add: () => void; change: (place: TripPlace) => void; remove: (place: TripPlace) => void; count: (id: string) => number
     draft?: TripPlace; draftError?: string; changeDraft: (place: TripPlace) => void; cancelDraft: () => void; saveDraft: () => void
@@ -95,7 +95,7 @@ export function PlacesPanel({ places, selected, select, days, showStop, editing,
     {!places.length && <div><p>{editing ? '新增景點或餐廳，或從每日行程連結已有的項目。' : '這趟旅程還沒有景點或餐廳介紹。'}</p>
       {editing && !draft && <button type="button" className="button" onClick={editing.add}><Plus size={18} aria-hidden="true"/>新增第一個地點</button>}
     </div>}
-    {places.length > 0 && <GuideSections places={places} filter={filter} query={query} days={days} showStop={showStop}
+    {places.length > 0 && <GuideSections places={places} filter={filter} query={query} days={days} showStop={showStop} active={active}
       editPlace={editing ? id => {
         select(id)
         setEditorOpen(true)
@@ -148,6 +148,7 @@ function searchable(value: string) {
 }
 
 interface GuideActions {
+  active?: boolean
   days: TripDay[]
   showStop: (dayId: string, stopId?: string) => void
   editPlace?: (id: string) => void
@@ -175,6 +176,7 @@ function GuideSections({ places, filter, query, ...actions }: GuideActions & { p
 function GuideCard({ place, ...actions }: GuideActions & { place: TripPlace }) {
   const [open, setOpen] = useState(false)
   const [linking, setLinking] = useState(false)
+  useEffect(() => { if (actions.active === false) setLinking(false) }, [actions.active])
   const trigger = useRef<HTMLButtonElement>(null)
   const photoOrigin = useRef<DOMRect | null>(null)
   const category = place.guideKind === 'region' ? '旅遊地區'

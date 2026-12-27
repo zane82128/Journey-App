@@ -670,8 +670,8 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     {isEditing && editorTool !== 'settings' && saveStatus}
     {notice && !dirty && <p role="status" className="trip-toolbar-notice">{notice}</p>}
     {splitVisible && accountControl.account && <SplitPanel trip={current} account={accountControl.account} canEdit={isOwner || member?.role=== 'edit'} nicknames={nicknames ?? noTripNicknames} dayIndex={dayIndex}/>}
-    {!splitVisible && isEditing && <fieldset disabled={!!recovery} className="planner-edit">
-      <div hidden={placeView === null}><PlacesPanel key={placeView === null || splitVisible ? 'closed' : 'open'} focusRequest={guideFocusRequest} editRequest={placeEditRequest} places={shown.places} selected={placeView ?? ''} days={shown.days} showStop={showGuideStop} select={setPlaceView} destination={shown.destination}
+    {isEditing && <fieldset hidden={splitVisible} disabled={!!recovery} className="planner-edit">
+      <div hidden={placeView === null}><PlacesPanel active={placeView !== null && !splitVisible} focusRequest={guideFocusRequest} editRequest={placeEditRequest} places={shown.places} selected={placeView ?? ''} days={shown.days} showStop={showGuideStop} select={setPlaceView} destination={shown.destination}
         editing={{ add: () => addPlace(), change: changePlace, remove: removePlace, count: placeUses, addRecommendation, linkPlace,
           draft: newPlace?.place, draftError: newPlaceError, changeDraft: place => setNewPlace(previous => previous && { ...previous, place }), cancelDraft: cancelNewPlace, saveDraft: saveNewPlace,
           applyGuide: (days, places, inputKey) => {
