@@ -98,7 +98,7 @@ export function TripCompanions({ trip, account, owner, member, nicknames, retryN
   for (const item of activities) {
     const at = item.at?.toMillis() ?? 0
     const last = groups.at(-1)
-    if (last?.actor === item.actor && last.summary === '更新旅程內容' && item.summary === last.summary
+    if (last?.actor === item.actor && (last.summary === '更新旅程內容' || last.summary === '調整行程順序') && item.summary === last.summary
       && at && last.at - at <= 5 * 60_000) {
       last.count++
     } else {
@@ -106,7 +106,7 @@ export function TripCompanions({ trip, account, owner, member, nicknames, retryN
     }
   }
   const events = groups.map(group => ({
-    ...group, summary: group.count > 1 ? `編輯了行程（${group.count} 次儲存）` : group.summary,
+    ...group, summary: group.count > 1 && group.summary === '更新旅程內容' ? `編輯了行程（${group.count} 次儲存）` : group.summary,
   }))
   function online(uid: string) { return presence.some(entry=>entry.uid===uid && !!entry.at && now-entry.at.toMillis()<90000) }
   function open() {setOpened(true);setError('');dialog.current?.showModal()}

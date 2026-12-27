@@ -39,11 +39,12 @@ export function TripSettingsFields({ value, change, preparingCover, setPreparing
         <input maxLength={100} value={value.destination} onChange={event => change({ destination: event.target.value })} disabled={disabled} />
       </label>
       <label>出發日期 <small>（選填）</small>
-        <input type="date" value={value.startDate} onChange={event => change({ startDate: event.target.value })} disabled={disabled} />
+        <input type="text" placeholder="YYYY/MM/DD" maxLength={10} value={value.startDate.replaceAll('-', '/')}
+          onChange={event => change({ startDate: event.target.value.replaceAll('/', '-') })} disabled={disabled} />
       </label>
       <label>結束日期 <small>（選填）</small>
-        <input type="date" min={value.startDate || undefined} value={value.endDate ?? ''}
-          onChange={event => change({ endDate: event.target.value || undefined })} disabled={disabled} />
+        <input type="text" placeholder="YYYY/MM/DD" maxLength={10} value={(value.endDate ?? '').replaceAll('-', '/')}
+          onChange={event => change({ endDate: event.target.value.replaceAll('/', '-') || undefined })} disabled={disabled} />
       </label>
     </div>
     <section className="trip-cover-settings" aria-labelledby={coverHeading}>

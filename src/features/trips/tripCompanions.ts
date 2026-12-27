@@ -1,6 +1,6 @@
 import { validShareToken, validTripId } from './tripSharingModels'
 import { connection } from '../../services/sharedItinerary'
-import type { Trip } from './tripModels'
+import { guideSnapshotKey, type Trip } from './tripModels'
 
 export type MemberRole = 'view' | 'edit'
 export interface TripMember { tripId: string; uid: string; role: MemberRole; name: string; photo: string; inviteId?: string; joinedVia?: 'edit_link'; joinEventId?: string; joinedAt?: { toMillis(): number } }
@@ -162,7 +162,7 @@ export function activitySummary(before: Trip, after: Trip) {
       if (!changes.includes('調整行程順序')) changes.push('調整行程順序')
     }
   }
-  if (JSON.stringify(before.places) !== JSON.stringify(after.places)) changes.push('更新地點資料')
+  if (guideSnapshotKey({ days: [], places: before.places, destination: '' }) !== guideSnapshotKey({ days: [], places: after.places, destination: '' })) changes.push('更新地點資料')
   if (before.sharing !== after.sharing) changes.push('修改分享權限')
   return (changes.join('、') || '更新旅程內容').slice(0, 500)
 }

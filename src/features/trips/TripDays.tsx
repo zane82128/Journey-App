@@ -234,6 +234,7 @@ export function DayNavigation({ shown, selected, choose, reorder, editable = fal
     const rows = Array.from(list.current.querySelectorAll<HTMLElement>(':scope > li'))
     if (!rows[origin]) return
     rows.forEach(row => row.getAnimations().filter(animation=>animation.id === 'trip-layout').forEach(animation=>animation.cancel()))
+    event.stopPropagation()
     event.preventDefault()
     event.currentTarget.focus({preventScroll:true})
     try { event.currentTarget.setPointerCapture(event.pointerId) } catch { return }
@@ -317,13 +318,13 @@ function EditDialog({ title, close, children, dirty = false }: { title: string; 
   </dialog>
 }
 
-export function DayEditor({ day, change, places, addPlace, openPlace, editPlace, dayActions, navigation, days, transfer, direct = false }: {
-  day: TripDay; change: (day: TripDay, auto?: boolean) => void; direct?: boolean; places?: TripPlace[]
+export function DayEditor({ day, change, places, addPlace, openPlace, editPlace, dayActions, navigation, days, transfer, onOrderConflict, direct = false }: {
+  day: TripDay; change: (day: TripDay, auto?: boolean) => void; onOrderConflict?: (message: string) => void; direct?: boolean; places?: TripPlace[]
   addPlace?: (stop: TripStop, baseStop?: TripStop) => void; openPlace?: (id: string) => void; editPlace?: (id:string)=>void; dayActions?: ReactNode; navigation?: ReactNode; days?: TripDay[]; transfer?: (stop: TripStop, target: string, position: number, copy: boolean) => void
 }) {
   const [selected, setSelected] = useState<TripStop | null>(null)
   const [newStopId, setNewStopId] = useState<string | null>(null)
-  const [editingDay, setEditingDay] = useState<'settings' | 'lodging' | 'notes' | null>(null)
+  const [editingDay, setEditingDay] = useState(false)
   const list = useListMotion(day.id)
   const [revealed, setRevealed] = useSwipeReveal()
   const [removed, setRemoved] = useState<{stop: TripStop; index: number} | null>(null)
@@ -345,6 +346,13 @@ export function DayEditor({ day, change, places, addPlace, openPlace, editPlace,
     stops.splice(target, 0, stop)
     change({ ...day, stops }, direct)
   }
+  const latestDay = useRef({ day, change })
+  const mounted = useRef(false)
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+  useLayoutEffect(() => { latestDay.current = { day, change } }, [day, change])
   const index = day.stops.findIndex(stop => stop.id === selected?.id)
   const isNewStop = index < 0 && !!selected && selected.id === newStopId
   function applyStop(stop: TripStop) {
@@ -364,35 +372,39 @@ export function DayEditor({ day, change, places, addPlace, openPlace, editPlace,
   return <section className="planner-day-details">
     {navigation}
     <div className="trip-day-edit-tools" data-integrated={!!navigation}>
-      <button className="map planner-secondary" type="button" aria-label="當日設定" title="當日設定" onClick={() => setEditingDay('settings')}><Settings2 size={20} /><span>當日設定</span></button>
+      <button className="map planner-secondary" type="button" aria-label="當日設定" title="當日設定" onClick={() => setEditingDay(true)}><Settings2 size={20} /><span>當日設定</span></button>
       <button className="button" type="button" aria-label="新增行程項目" title="新增行程項目" disabled={day.stops.length >= 40} onClick={() => {
         const stop = emptyStop()
         setNewStopId(stop.id)
         setSelected(stop)
       }}><Plus size={22} /><span>新增行程項目</span></button>
     </div>
-    {day.stops.length > 0 && <label className="trip-stop-sort">排序<select aria-label="排序" value={day.stopOrder ?? 'time'} onChange={event => change({ ...day, stopOrder: event.target.value === 'manual' ? 'manual' : 'time' })}>
+    {day.stops.length > 0 && <label className="trip-stop-sort">排序<select aria-label="排序" value={day.stopOrder ?? 'time'} onChange={async event => {
+      const order = event.target.value === 'manual' ? 'manual' : 'time'
+      if (order === 'time' && !await confirmAction('切回依時間排序後，行程會依開始時間重新排列。確定切換？')) return
+      const latest = latestDay.current
+      if (!mounted.current || latest.day.id !== day.id || (latest.day.stopOrder ?? 'time') !== (day.stopOrder ?? 'time')) {
+        onOrderConflict?.('當日行程或排序模式已有更新，請重新選擇排序方式。')
+        return
+      }
+      latest.change({ ...latest.day, stopOrder: order })
+    }}>
       <option value="time">依時間排序</option><option value="manual">手動排序</option>
     </select></label>}
+    {day.stopOrder === 'manual' && day.stops.length > 0 && <p className="stop-reorder-hint">拖曳右側把手調整順序</p>}
     {day.stops.length ? <ol ref={list} className="planner-timeline">{orderedStops(day).map(stop =>
       <TimelineStop key={stop.id} stop={stop} place={places?.find(entry => entry.id === stop.placeId)} edit={() => { setRevealed(null); setNewStopId(null);setSelected(stop) }}
         revealed={revealed?.id === stop.id ? revealed.side : 0} reveal={side => setRevealed(side ? {id: stop.id, side} : null)}
         direct={direct} reorder={day.stopOrder === 'manual' ? target=>reorder(stop,target) : undefined} openPlace={direct ? openPlace : undefined} remove={() => removeStop(stop)}
         transfer={transfer && days ? copy => { setRevealed(null); setTransferStop({stop, copy}) } : undefined} />
     )}</ol> : <p>尚未安排活動。</p>}
-    <button className="trip-day-extra trip-edit-extra" type="button" onClick={() => setEditingDay('lodging')}>
-      <span><BedDouble size={19} aria-hidden="true" /><strong>住宿</strong><span>編輯</span><ChevronRight size={18} aria-hidden="true" /></span>
-      <p>{day.lodging || '新增住宿'}</p>
-    </button>
-    <button className="trip-day-extra trip-edit-extra" type="button" onClick={() => setEditingDay('notes')}>
-      <span><StickyNote size={19} aria-hidden="true" /><strong>備註</strong><span>編輯</span><ChevronRight size={18} aria-hidden="true" /></span>
-      <p>{day.notes || '新增備註'}</p>
-    </button>
+    {(['lodging', 'notes'] as const).map(field => <InlineDayField key={field} field={field} value={day[field]}
+      apply={value => change({ ...latestDay.current.day, [field]: value }, direct)} />)}
     {removed && !day.stops.some(item => item.id === removed.stop.id) && <div className="gesture-toast" role="status"><span>已刪除行程項目</span><button type="button" disabled={day.stops.length >= 40} onClick={() => { const stops = [...day.stops]; stops.splice(removed.index, 0, removed.stop); change({...day, stops}, direct); setRemoved(null) }}>復原</button><button type="button" aria-label="關閉通知" onClick={() => setRemoved(null)}><X size={18} /></button></div>}
     {transferStop && days && transfer && <TransferDialog source={day.id} days={days} stop={transferStop.stop} copy={transferStop.copy} close={() => setTransferStop(null)} apply={(target, position, stop) => { transfer(stop, target, position, transferStop.copy); setTransferStop(null) }} />}
-    {editingDay && <DaySettingsDialog initial={day} focus={editingDay} actions={dayActions} close={() => setEditingDay(null)} apply={next => {
+    {editingDay && <DaySettingsDialog initial={day} actions={dayActions} close={() => setEditingDay(false)} apply={next => {
       change(next,direct)
-      setEditingDay(null)
+      setEditingDay(false)
     }} />}
     {selected && <StopEditorDialog key={selected.id} initial={selected} places={places} isNew={isNewStop}
       close={() => setSelected(null)} apply={applyStop}
@@ -405,14 +417,48 @@ export function DayEditor({ day, change, places, addPlace, openPlace, editPlace,
   </section>
 }
 
-function DaySettingsDialog({ initial, focus, actions, close, apply }: { initial: TripDay; focus: 'settings' | 'lodging' | 'notes'; actions: ReactNode; close: () => void; apply: (day: TripDay) => void }) {
+function InlineDayField({ field, value, apply }: { field: 'lodging' | 'notes'; value: string; apply: (value: string) => void }) {
+  const label = field === 'lodging' ? '住宿' : '備註'
+  const [draft, setDraft] = useState<{ base: string; value: string } | null>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const conflict = draft !== null && value !== draft.base && value !== draft.value
+  useLayoutEffect(() => {
+    if (draft && document.activeElement === trigger.current) input.current?.focus()
+  }, [draft])
+  function close() {
+    setDraft(null)
+    requestAnimationFrame(() => trigger.current?.focus())
+  }
+  return <div>
+    <button ref={trigger} className="trip-edit-extra trip-inline-extra" type="button" aria-expanded={!!draft}
+      onClick={() => { if (draft) close(); else setDraft({ base: value, value }) }}>
+      <span>{field === 'lodging' ? <BedDouble size={19} aria-hidden="true" /> : <StickyNote size={19} aria-hidden="true" />}<strong>{label}</strong></span>
+      <p>{value || `新增${label}`}</p>
+    </button>
+    {draft && <form className="trip-inline-editor" onSubmit={event => {
+      event.preventDefault()
+      if (conflict) return
+      if (draft.value !== value) apply(draft.value)
+      close()
+    }}>
+      <textarea ref={input} aria-label={label} rows={3} maxLength={field === 'lodging' ? 1000 : 2000}
+        value={draft.value} onChange={event => setDraft({ ...draft, value: event.target.value })} />
+      {conflict && <p role="alert">這個欄位已有更新，請取消後重新編輯。</p>}
+      <div className="actions"><button className="map" type="button" onClick={close}>取消</button>
+        <button className="button" type="submit" disabled={conflict}>完成</button></div>
+    </form>}
+  </div>
+}
+
+function DaySettingsDialog({ initial, actions, close, apply }: { initial: TripDay; actions: ReactNode; close: () => void; apply: (day: TripDay) => void }) {
   const [day, setDraft] = useState(initial)
   const { notes, additions } = splitScheduleNotes(day.notes, day.stops, 40)
   return <EditDialog title="當日設定" close={close} dirty={day !== initial}>{finish => <>
     <div className="form-grid">
       <label className="wide">當日標題<input maxLength={120} value={day.title} onChange={e => setDraft({ ...day, title: e.target.value })} /><small>顯示在當天行程上方，例如抵達河內。</small></label>
-      <label className="wide">住宿<textarea autoFocus={focus === 'lodging'} maxLength={1000} value={day.lodging} onChange={e => setDraft({ ...day, lodging: e.target.value })} /></label>
-      <label className="wide">備註<textarea autoFocus={focus === 'notes'} maxLength={2000} value={day.notes} onChange={e => setDraft({ ...day, notes: e.target.value })} /></label>
+      <label className="wide">住宿<textarea maxLength={1000} value={day.lodging} onChange={e => setDraft({ ...day, lodging: e.target.value })} /></label>
+      <label className="wide">備註<textarea maxLength={2000} value={day.notes} onChange={e => setDraft({ ...day, notes: e.target.value })} /></label>
       {additions.length > 0 && <div className="wide"><button className="map" type="button" onClick={() => setDraft({
         ...day,
         notes,
@@ -438,7 +484,8 @@ function StopEditorDialog({ initial, places, isNew, close, apply, moveUp, moveDo
   const [start, setStart] = useState(legacyTime ? '' : parsed?.start ?? '')
   const [end, setEnd] = useState(legacyTime ? '' : parsed?.end ?? '')
   const [timeEdited, setTimeEdited] = useState(false)
-  const invalidTime = !!end && (!start || end < start)
+  const hhmm = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/
+  const invalidTime = (start !== '' && !hhmm.test(start)) || (end !== '' && (!hhmm.test(end) || !start || end < start))
   const category = stopCategory(stop, places?.find(place => place.id === stop.placeId))
   function edit(values: Partial<TripStop>) { setStop(previous => ({ ...previous, ...values })) }
   function setTime(nextStart: string, nextEnd: string) {
@@ -450,10 +497,10 @@ function StopEditorDialog({ initial, places, isNew, close, apply, moveUp, moveDo
   return <EditDialog title={isNew ? '新增行程項目' : '編輯行程項目'} close={close} dirty={stop !== initial}>{finish => <>
       <div className="activity-editor-fields form-grid">
         <label className="wide activity-title-field"><span><CategoryIcon category={category} title={stop.title}/>項目名稱</span><input maxLength={120} value={stop.title} onChange={e => edit({ title: e.target.value })} /></label>
-        <label>開始時間（選填）<input type="time" value={start} onChange={e => setTime(e.target.value, end)} /><small>留空表示未定</small></label>
-        <label>結束時間（選填）<input type="time" value={end} onChange={e => setTime(start, e.target.value)} /></label>
+        <label>開始時間（選填）<input type="text" placeholder="HH:mm" maxLength={5} value={start} onChange={e => setTime(e.target.value, end)} /><small>留空表示未定</small></label>
+        <label>結束時間（選填）<input type="text" placeholder="HH:mm" maxLength={5} value={end} onChange={e => setTime(start, e.target.value)} /></label>
         {legacyTime && !timeEdited && <p className="wide">原始時間：{initial.time}</p>}
-        {invalidTime && <p className="wide" role="alert">請填寫開始時間，結束時間須在同一天且不早於開始。</p>}
+        {invalidTime && <p className="wide" role="alert">請使用 24 小時制（例如 09:30）。結束時間須在同一天且不早於開始。</p>}
         <label>行程類別<select value={isStopCategory(stop.category) ? stop.category : ''} onChange={e => {
           const value = e.target.value
           if (isStopCategory(value)) edit({ category: value })
@@ -514,11 +561,8 @@ function TimelineStop({ stop, place, openPlace, edit, revealed = 0, reveal, remo
 }) {
   const [expanded, setExpanded] = useState(false)
   const tap = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const hold = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const held = useRef(false)
-  const drag = useRef<{rows:HTMLElement[]; origin:number; target:number; startY:number; scrollY:number; centers:number[]; y:number; frame:number; moved:boolean}|null>(null)
-  const point = useRef({x:0,y:0,id:0})
-  useEffect(()=>()=>{if(tap.current)clearTimeout(tap.current);if(hold.current)clearTimeout(hold.current)},[])
+  const drag = useRef<{rows:HTMLElement[]; ids:(string | undefined)[]; pointerId:number; origin:number; target:number; startY:number; scrollY:number; centers:number[]; y:number; frame:number; moved:boolean}|null>(null)
+  useEffect(()=>()=>{if(tap.current)clearTimeout(tap.current)},[])
   const { address, mapUrl, query } = placeLocation(stop, place)
   const category = stopCategory(stop, place)
   const detailId = `trip-stop-detail-${stop.id}`
@@ -526,36 +570,56 @@ function TimelineStop({ stop, place, openPlace, edit, revealed = 0, reveal, remo
   const fallbackPhoto = stopPhotoExample(stop, place)
   const row = useRef<HTMLLIElement>(null)
   const surface = useRef<HTMLDivElement>(null)
-  useEffect(()=>{
-    const element=surface.current
-    const prevent=(event:TouchEvent)=>{if(drag.current && event.cancelable)event.preventDefault()}
-    element?.addEventListener('touchmove',prevent,{passive:false})
-    return ()=>{element?.removeEventListener('touchmove',prevent);if(drag.current)cancelAnimationFrame(drag.current.frame)}
-  },[])
-  function beginSort(y:number) {
+  useEffect(() => () => {
+    if (!drag.current) return
+    cancelAnimationFrame(drag.current.frame)
+    drag.current.rows.forEach(item => {
+      item.style.removeProperty('translate')
+      delete item.dataset.stopDrop
+    })
+  }, [])
+  function beginSort(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (!event.isPrimary || event.button !== 0 || drag.current) return
+    event.stopPropagation()
+    event.preventDefault()
+    event.currentTarget.focus({ preventScroll: true })
+    const y = event.clientY
     const element=row.current
     if(!element || !reorder || !surface.current)return
-    try { surface.current.setPointerCapture(point.current.id) } catch { return }
+    try { event.currentTarget.setPointerCapture(event.pointerId) } catch { return }
     const rows=[...element.parentElement!.querySelectorAll<HTMLElement>(':scope > [data-motion-id]')]
     const origin=rows.indexOf(element)
-    drag.current={rows,origin,target:origin,startY:y,scrollY:window.scrollY,centers:rows.map(item=>item.getBoundingClientRect().top+item.offsetHeight/2),y,frame:0,moved:false}
-    held.current=true;element.dataset.directSorting='true';reveal?.(0)
+    drag.current={rows,ids:rows.map(item => item.dataset.motionId),pointerId:event.pointerId,origin,target:origin,startY:y,scrollY:window.scrollY,centers:rows.map(item=>item.getBoundingClientRect().top+item.offsetHeight/2),y,frame:0,moved:false}
+    element.dataset.directSorting='true';reveal?.(0)
     const tick=()=>{
       const state=drag.current
       if(!state || !row.current)return
       if(state.moved){const edge=90;const scroll=state.y<edge?-8:state.y>innerHeight-edge?8:0;if(scroll)window.scrollBy({top:scroll,behavior:'instant'})}
       const offset=state.y-state.startY+window.scrollY-state.scrollY
       row.current.style.translate=`0 ${offset}px`
-      state.target=state.centers.filter((center,index)=>index!==state.origin&&state.centers[state.origin]+offset>center).length
+      state.target = stopDragTarget(state, state.y)
       state.rows.forEach((item,index)=>{if(index!==state.origin)item.style.translate=`0 ${index>state.origin&&index<=state.target?-element.offsetHeight:index<state.origin&&index>=state.target?element.offsetHeight:0}px`})
+      const others = state.rows.filter(item => item !== element)
+      const marker = others[state.target] ?? others.at(-1)
+      for (const item of state.rows) delete item.dataset.stopDrop
+      if (marker && state.moved && state.target !== state.origin)
+        marker.dataset.stopDrop = others[state.target] ? 'before' : 'after'
       state.frame=requestAnimationFrame(tick)
     };tick()
   }
-  function finishSort(cancelled:boolean) {
+  function stopDragTarget(state: NonNullable<typeof drag.current>, clientY: number) {
+    const center = state.centers[state.origin] + clientY - state.startY + window.scrollY - state.scrollY
+    return state.centers.filter((candidate, index) => index !== state.origin && center > candidate).length
+  }
+  function finishSort(cancelled:boolean, event?: ReactPointerEvent<HTMLButtonElement>) {
     const state=drag.current
-    if(!state)return false
-    drag.current=null;cancelAnimationFrame(state.frame);state.rows.forEach(item=>item.style.removeProperty('translate'));if(row.current)delete row.current.dataset.directSorting
-    if(!cancelled && state.target!==state.origin)reorder?.(state.target)
+    if (!state || (event && event.pointerId !== state.pointerId)) return false
+    const rows = row.current?.parentElement?.querySelectorAll<HTMLElement>(':scope > [data-motion-id]')
+    const sameRows = !!rows && rows.length === state.ids.length &&
+      state.ids.every((id, index) => rows[index].dataset.motionId === id)
+    const target = event && !cancelled ? stopDragTarget(state, event.clientY) : state.target
+    drag.current=null;cancelAnimationFrame(state.frame);state.rows.forEach(item=>{item.style.removeProperty('translate');delete item.dataset.stopDrop});if(row.current)delete row.current.dataset.directSorting
+    if (!cancelled && sameRows && target !== state.origin) reorder?.(target)
     return true
   }
   const leftWidth = edit && !direct ? actionWidth * (transfer ? 2 : 0) : (query || mapUrl ? actionWidth : 0)
@@ -580,7 +644,7 @@ function TimelineStop({ stop, place, openPlace, edit, revealed = 0, reveal, remo
       {leftWidth > 0 && <div className="gesture-actions-left" inert={revealed <= 0}>{edit && !direct ? <><button type="button" className="gesture-move" onClick={() => transfer?.(false)}><CalendarDays size={20} />移動</button><button type="button" className="gesture-copy" onClick={() => transfer?.(true)}><Copy size={20} />複製</button></> : <a href={mapHref} className="gesture-map" target="_blank" rel="noreferrer" onClick={() => reveal(0)}><MapPin size={20} />地圖</a>}</div>}
       {rightWidth > 0 && <div className="gesture-actions-right" inert={revealed >= 0}>{edit ? <button type="button" className="gesture-delete" onClick={remove}><Trash2 size={20} />刪除</button> : <button type="button" className="gesture-map" onClick={() => { reveal(0); setExpanded(true) }}><Info size={20} />介紹</button>}</div>}
     </div>}
-    <div ref={surface} className="planner-stop-content" style={reveal ? {'--gesture-rest': `${resting}px`} as CSSProperties : undefined} {...(reveal ? gesture : {})} onPointerDown={event=>{held.current=false;gesture.onPointerDown(event); if(reorder && event.isPrimary && event.button===0 && !(event.target as Element).closest('a,input,select,textarea')){held.current=false;point.current={x:event.clientX,y:event.clientY,id:event.pointerId};hold.current=setTimeout(()=>beginSort(point.current.y),350)}}} onPointerMove={event=>{if(drag.current){drag.current.y=event.clientY;drag.current.moved ||= Math.abs(event.clientY-drag.current.startY)>5;return}gesture.onPointerMove(event);if(Math.hypot(event.clientX-point.current.x,event.clientY-point.current.y)>10&&hold.current)clearTimeout(hold.current)}} onPointerUp={event=>{if(hold.current)clearTimeout(hold.current);if(!finishSort(false))gesture.onPointerUp(event);else gesture.onPointerCancel(event)}} onPointerLeave={event=>{if(!drag.current&&hold.current)clearTimeout(hold.current);gesture.onPointerLeave(event)}} onPointerCancel={event=>{if(hold.current)clearTimeout(hold.current);finishSort(true);gesture.onPointerCancel(event)}} onLostPointerCapture={event=>{if(event.target===event.currentTarget)finishSort(true);gesture.onLostPointerCapture(event)}}>
+    <div ref={surface} className="planner-stop-content" style={reveal ? {'--gesture-rest': `${resting}px`} as CSSProperties : undefined} {...(reveal ? gesture : {})}>
       <div className="trip-stop-summary">
         <span className="planner-stop-time">{stop.time || '未定'}</span>
         <span className="stop-category-icon timeline-marker" title={stopCategories[category]}>
@@ -591,10 +655,34 @@ function TimelineStop({ stop, place, openPlace, edit, revealed = 0, reveal, remo
           {stop.note && <span className="trip-stop-caption">{stop.note}</span>}
         </div>
         <StopThumbnail stop={stop} place={place} />
-        {edit && !direct && <div className="actions trip-stop-actions"><button className="map" type="button" aria-haspopup="dialog" aria-label={`編輯行程項目：${stop.title || '未命名項目'}`} onClick={() => { if(held.current)return;reveal?.(0); edit() }}><Pencil size={18} aria-hidden="true" /></button></div>}
+        {reorder && <button type="button" className="stop-reorder-grip" aria-label={`調整順序：${stop.title}`} title="拖曳或使用上下方向鍵"
+          onPointerDown={beginSort}
+          onPointerMove={event => {
+            event.stopPropagation()
+            if (drag.current?.pointerId !== event.pointerId) return
+            drag.current.y = event.clientY
+            drag.current.moved ||= Math.abs(event.clientY - drag.current.startY) > 5
+          }}
+          onPointerUp={event => { event.stopPropagation(); finishSort(false, event) }} onPointerCancel={event => { event.stopPropagation(); finishSort(true, event) }}
+          onLostPointerCapture={event => finishSort(true, event)}
+          onKeyDown={event => {
+            if (event.key === 'Escape') { finishSort(true); return }
+            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+            event.preventDefault()
+            const element = row.current
+            if (!element?.parentElement) return
+            const rows = [...element.parentElement.querySelectorAll(':scope > [data-motion-id]')]
+            const target = rows.indexOf(element) + (event.key === 'ArrowUp' ? -1 : 1)
+            if (target >= 0 && target < rows.length) {
+              const grip = event.currentTarget
+              reorder(target)
+              requestAnimationFrame(() => grip.focus({ preventScroll: true }))
+            }
+          }}><GripVertical size={24} aria-hidden="true" /></button>}
+        {edit && !direct && <div className="actions trip-stop-actions"><button className="map" type="button" aria-haspopup="dialog" aria-label={`編輯行程項目：${stop.title || '未命名項目'}`} onClick={() => {reveal?.(0); edit() }}><Pencil size={18} aria-hidden="true" /></button></div>}
         {openPlace && <div className="actions trip-stop-actions">
           <button className="map" type="button" aria-expanded={expanded} aria-controls={detailId}
-            aria-label={`查看詳細資料：${stop.title}`} title="詳細資料" onClick={event => {reveal?.(0);if(!direct || event.detail===0){setExpanded(value=>!value);return}if(held.current)return;if(tap.current){clearTimeout(tap.current);tap.current=null;edit?.()}else tap.current=setTimeout(()=>{tap.current=null;setExpanded(value=>!value)},240)}}>
+            aria-label={`查看詳細資料：${stop.title}`} title="詳細資料" onClick={event => {reveal?.(0);if(!direct || event.detail===0){setExpanded(value=>!value);return}if(tap.current){clearTimeout(tap.current);tap.current=null;edit?.()}else tap.current=setTimeout(()=>{tap.current=null;setExpanded(value=>!value)},240)}}>
             <ChevronRight size={20} aria-hidden="true" />
           </button>
         </div>}

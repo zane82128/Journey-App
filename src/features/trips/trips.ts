@@ -119,7 +119,7 @@ export async function updateTrip(trip: Trip): Promise<Trip> {
     if (!actor) throw new Error('SIGN_IN')
     transaction.set(firestore.doc(db, 'tripActivities', trip.id, 'entries', String(revision)), {
       actor: actor.uid, name: (actor.displayName || '旅伴').slice(0, 254),
-      summary: activitySummary(parseTrip(trip.id, before.data()), next), revision, at: firestore.serverTimestamp(),
+      summary: activitySummary(parseTrip(trip.id, before.data()), parseTrip(trip.id, next)), revision, at: firestore.serverTimestamp(),
     })
     if (current.owner !== actor.uid) {
       transaction.set(firestore.doc(db, 'tripViewSyncQueue', trip.id), { revision })
