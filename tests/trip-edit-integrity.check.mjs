@@ -27,8 +27,10 @@ try {
   const titles = page.locator('.planner-timeline:visible .trip-stop-title')
   await expect(titles).toHaveText(['Morning', 'Lunch', 'Original text'])
   const sort = page.getByLabel('排序', { exact: true })
+  const initial = await serverTrip()
   await sort.selectOption('manual')
   await expect(titles).toHaveText(['Lunch', 'Morning', 'Original text'])
+  await waitForTrip(initial.revision + 1, trip => trip.days[0].stopOrder === 'manual')
   await page.getByRole('status').filter({hasText:/^已儲存 /}).waitFor()
   await page.reload()
   await expect(sort).toHaveValue('manual')
@@ -45,7 +47,7 @@ try {
   await stop.waitFor({ state: 'hidden' })
 
   async function serverTrip(change) {
-    return page.evaluate(async ({ base, id, change }) => {
+    const result = await page.evaluate(async ({ base, id, change }) => {
       const { firestore, db } = await (await import(base + 'src/services/sharedItinerary.ts')).connection
       const { parseTrip, updateTrip } = await import(base + 'src/features/trips/trips.ts')
       const snap = await firestore.getDocFromServer(firestore.doc(db, 'trips', id))
@@ -54,9 +56,29 @@ try {
       if (change === 'delete') trip.days[0].stops = trip.days[0].stops.filter(stop => stop.title !== 'Original text')
       else if (change === 'conflict') trip.days[0].stops.find(stop => stop.title === 'Lunch').note = 'Remote lunch note'
       else trip.days[0].stops.find(stop => stop.title === 'Morning').location = 'Remote address'
-      await updateTrip(trip)
-      return parseTrip(id, (await firestore.getDocFromServer(firestore.doc(db, 'trips', id))).data())
+      return updateTrip(trip)
     }, { base, id, change })
+    if (!change) return result
+    const [day] = result.days
+    return waitForTrip(result.revision, trip => {
+      const [observed] = trip.days
+      if (change === 'delete') return observed.stops.every(stop => stop.title !== 'Original text')
+      if (change === 'conflict') return observed.stops.find(stop => stop.title === 'Lunch')?.note === 'Remote lunch note'
+      const morning = day.stops.find(stop => stop.title === 'Morning')
+      return observed.stops.find(stop => stop.id === morning.id)?.location === 'Remote address'
+    })
+  }
+
+  // Use the same acknowledged snapshot for the gate and later comparisons.
+  async function waitForTrip(revision, matchesFields) {
+    let snapshot
+    await expect.poll(async () => {
+      snapshot = await serverTrip()
+      return { revision: snapshot.revision, fieldsReady: matchesFields(snapshot) }
+    }, { message: `Wait for the exact trip revision ${revision} and its acknowledged fields` }).toEqual({
+      revision, fieldsReady: true,
+    })
+    return snapshot
   }
 
   const editor = page.locator('#guide-place-editor')
@@ -80,8 +102,11 @@ try {
   const edited = await serverTrip('edit')
   await page.waitForFunction(() => document.body.textContent.includes('Remote address'))
   await editor.getByRole('button', { name: '儲存地點' }).click()
-  await expect.poll(async () => (await serverTrip()).revision).toBe(edited.revision + 1)
-  const linked = await serverTrip()
+  const linked = await waitForTrip(edited.revision + 1, trip => {
+    const morning = trip.days[0].stops.find(stop => stop.title === 'Edited morning')
+    return morning?.note === 'Local note' && morning.time === '10:15' && morning.location === 'Remote address'
+      && !!morning.placeId && trip.places.some(place => place.id === morning.placeId && place.name === 'Edited morning')
+  })
   const morning = linked.days[0].stops.find(stop => stop.title === 'Edited morning')
   assert.equal(morning.note, 'Local note')
   assert.equal(morning.time, '10:15')
