@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AiRateLimitError, schedulePlace, type PlaceSuggestion } from '../../services/aiImport'
+import { splitScheduleNotes } from '../../shared/splitSchedule'
 import { mapsLink, parseStopTime, type Trip } from '../trips/trips'
 
 type Row = { link: string; status: 'pending' | 'ready' | 'failed' | 'invalid'; selected: boolean; suggestion?: PlaceSuggestion; message?: string }
@@ -19,8 +20,14 @@ function overlaps(day: Trip['days'][number], time: string) {
     return parts[0] * 60 + parts[1]
   }
   const start = parse(time)
-  return day.stops.some(stop => {
-    const parsed = parseStopTime(stop.time)
+  if (start + 60 > 24 * 60) return true
+  // Titles are irrelevant to overlap checks; truncate so long note text remains parseable.
+  const noteLines = day.notes.split(/\r?\n/)
+  const timedNotes = splitScheduleNotes(noteLines.map(line => line.slice(0, 120)).join('\n'), [], 2000).additions
+  const bareTimes = noteLines.map(time => ({ time }))
+  return [...day.stops, ...timedNotes, ...bareTimes].some(stop => {
+    const normalized = stop.time.replace(/(^|–)(\d):/g, (_, prefix: string, hour: string) => prefix + '0' + hour + ':')
+    const parsed = parseStopTime(normalized)
     if (!parsed) return false
     const from = parse(parsed.start), to = parsed.end ? parse(parsed.end) : from + 60
     return to <= from || (start < to && start + 60 > from)

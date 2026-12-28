@@ -145,5 +145,32 @@ try {
  assert.equal(denial,'permission-denied')
  await stranger.close()
  assert.deepEqual(await read(),changed)
+
+ // Seed a note without timed stops, so rejection can only come from the note.
+ await page.evaluate(async ({base,id})=>{
+  const {firestore,db}=await (await import(base+'src/services/sharedItinerary.ts')).connection
+  const {parseTrip}=await import(base+'src/features/trips/tripModels.ts')
+  const {updateTrip}=await import(base+'src/features/trips/trips.ts')
+  const data=(await firestore.getDocFromServer(firestore.doc(db,'trips',id))).data()
+  const trip=parseTrip(id,data)
+  await updateTrip({...trip,days:trip.days.map((day,index)=>index ? day : {...day,stops:[],notes:'12:00–13:00\n14:30–15:30 午茶\n18:30–19:30 '+ '長'.repeat(150)})})
+ },{base,id})
+ await page.reload()
+ const skip=page.getByRole('button',{name:'略過'})
+ if(await skip.isVisible()) await skip.click()
+ await page.getByText('更多',{exact:true}).click()
+ await page.getByRole('button',{name:'AI 安排地點'}).click()
+ const noteBaseline=await read()
+ for(const invalidTime of ['12:30','15:00','19:00','23:30']) {
+  await input.fill(links[0]+' '+links[1])
+  await dialog.getByRole('button',{name:'安排到行程'}).click()
+  await batch.getByRole('button',{name:'逐筆安排'}).click()
+  await expect(batch.getByRole('checkbox',{name:'A'})).toBeChecked()
+  await batch.getByLabel('時間',{exact:true}).first().fill(invalidTime)
+  await batch.getByRole('button',{name:'確認加入'}).click()
+  await expect(batch.getByRole('status')).toContainText('重疊')
+  assert.deepEqual(await read(),noteBaseline)
+  await batch.getByRole('button',{name:'取消預覽'}).click()
+ }
  console.log('PASS five links, comma and adjacent split, cancel, partial retry, conflict and atomic batch')
 }finally{await browser.close()}
