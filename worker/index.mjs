@@ -3,9 +3,8 @@ import { guidePhoto, guideResults } from './guide/guideSources.mjs'
 import { requestGroq } from './ai/groq.mjs'
 import { itineraryInstructions, validTrip } from './ai/itineraryImport.mjs'
 import {
-  clearlyOutside, placeSearchInstructions, placementFailure, placementInput, placementInstructions, resolvePlace, validSearchSource,
+  clearlyOutside, placeSearchInstructions, placementFailure, placementInput, placementInstructions, resolvePlace, validSearchSource, readEvidence, storeEvidence, safeSuggestedTime,
 } from './ai/placeSchedule.mjs'
-import { guideRetryDelay } from './guide/guideEvidence.mjs'
 import {
   batchGuideInput, batchGuideInstructions, candidatePhoto, collectBatchEvidence, guideInput, guideInstructions, inventoryInput,
   inventoryInstructions, parseModelJSON, resumeGuideEvidence, sourcedGuide, supplementBatch,
@@ -79,6 +78,11 @@ export default {
     if (!env.GROQ_API_KEY || !env.FIREBASE_PROJECT || !env.IMPORT_RATE) return reply(503, { error: 'UNAVAILABLE' })
 
     let stage = 'firebase'
+    const metrics = {
+      search: { calls: 0, promptTokens: 0, completionTokens: 0, unknownUsage: 0 },
+      placement: { calls: 0, promptTokens: 0, completionTokens: 0, unknownUsage: 0 },
+      cacheHit: 0, cacheMiss: 0, retry: 0, retrySuccess: 0, retryFailure: 0, siteLimit: 0, providerLimit: 0, timeout: 0, invalid: 0,
+    }
     try {
       const uid = await firebaseUser(request, env.FIREBASE_PROJECT)
       if (!uid) return reply(401, { error: 'LOGIN_REQUIRED' })
@@ -86,6 +90,7 @@ export default {
       const inventory = inventorying ? inventoryInput(text) : null
       if (inventorying && !inventory) return reply(400, { error: 'INVALID_INPUT' })
       const input = arranging ? placementInput(text) : null
+      if (arranging && !input) metrics.invalid++
       const guide = researching ? guideInput(text) : null
       const batchRequest = batchResearch ? batchGuideInput(text) : null
       const batch = batchRequest?.candidates
@@ -95,7 +100,7 @@ export default {
       const limiter = batchRequest?.collectOnly ? env.GUIDE_SEARCH_RATE ?? env.IMPORT_RATE : env.IMPORT_RATE
       const limit = await limiter.limit({ key: uid })
       if (!limit.success) {
-        if (batchResearch || inventorying) console.warn('guide request limited', JSON.stringify({ cause: 'SITE_RATE_LIMITED' }))
+        metrics.siteLimit++
         headers.set('Retry-After', '60')
         return reply(429, { error: 'SITE_RATE_LIMITED' })
       }
@@ -113,8 +118,8 @@ export default {
         stage = 'groq'
         const response = await requestGroq(env.GROQ_API_KEY, inventoryInstructions, JSON.stringify(inventory), 1800, true)
         if (response.status === 429) {
-          if (batchResearch || inventorying) console.warn('guide request limited', JSON.stringify({ cause: 'GROQ_RATE_LIMITED' }))
-          headers.set('Retry-After', String(guideRetryDelay(response)))
+          metrics.providerLimit++
+          headers.set('Retry-After', response.headers.get('Retry-After') || '60')
           return reply(429, { error: 'PROVIDER_RATE_LIMITED' })
         }
         if (!response.ok) return reply(502, { error: 'AI_UNAVAILABLE' })
@@ -131,12 +136,46 @@ export default {
       const place = input ? await resolvePlace(input.url).catch(() => null) : null
       if (input && !place) return reply(422, { error: 'PLACE_UNRESOLVED' })
       let placeResearch = ''
+      const scheduleGroq = async (metric, ...args) => {
+        const call = async () => {
+          metric.calls++
+          const response = await requestGroq(...args)
+          const payload = await response.clone().json().catch(() => null)
+          const prompt = payload?.usage?.prompt_tokens
+          const completion = payload?.usage?.completion_tokens
+          if (Number.isSafeInteger(prompt) && prompt >= 0 && Number.isSafeInteger(completion) && completion >= 0) {
+            metric.promptTokens += prompt
+            metric.completionTokens += completion
+          } else metric.unknownUsage++
+          return response
+        }
+        let response = await call()
+        const wait = Number(response.headers.get('Retry-After'))
+        if (!metrics.retry && response.status === 429 && wait > 0 && wait <= 1) {
+          metrics.retry++
+          await new Promise(resolve => setTimeout(resolve, wait * 1000))
+          try {
+            response = await call()
+            if (response.ok) metrics.retrySuccess++
+            else metrics.retryFailure++
+          } catch (error) {
+            metrics.retryFailure++
+            throw error
+          }
+        }
+        return response
+      }
       if (input && place) {
         if (input.days.every(day => clearlyOutside(place, input, day))) return reply(422, placementFailure('PLACE_OUTSIDE_TRIP', place, input.destination))
         stage = 'groq'
-        const researched = await requestGroq(env.GROQ_API_KEY, placeSearchInstructions, JSON.stringify(place), 1200, false, true)
+        placeResearch = readEvidence(place)
+        if (placeResearch) metrics.cacheHit++
+        else metrics.cacheMiss++
+        if (!placeResearch) {
+        const researched = await scheduleGroq(metrics.search, env.GROQ_API_KEY, placeSearchInstructions, JSON.stringify(place), 1200, false, true)
         if (researched.status === 429) {
-          headers.set('Retry-After', String(guideRetryDelay(researched)))
+          metrics.providerLimit++
+          headers.set('Retry-After', researched.headers.get('Retry-After') || '60')
           return reply(429, { error: 'PROVIDER_RATE_LIMITED' })
         }
         if (!researched.ok) return reply(502, { error: 'SEARCH_UNAVAILABLE' })
@@ -145,6 +184,7 @@ export default {
           return reply(422, placementFailure('PLACE_UNVERIFIED', place, input.destination))
         }
         placeResearch = research.message.content.slice(0, 5000)
+        }
       }
       stage = 'search'
       const results = guide ? await guideResults(guide) : []
@@ -159,9 +199,10 @@ export default {
       const content = batchResults ? JSON.stringify(batchResults.map(({ name, address, kind, results }) =>
         ({ name, address, ...(kind !== 'scheduled' ? { kind } : {}), results: (results ?? []).map(({ title, excerpt }) => ({ title, excerpt: excerpt.slice(0, 150) })) }))) : guide ? JSON.stringify({ name: guide.name, address: guide.address, results: results.map(({ title, excerpt }) => ({ title, excerpt })) }) : input ? JSON.stringify({ place, research: placeResearch, destination: input.destination, days: input.days }) : text
       stage = 'groq'
-      const response = await requestGroq(env.GROQ_API_KEY,
+      const args = [env.GROQ_API_KEY,
         batch ? batchGuideInstructions : guide ? guideInstructions : input ? placementInstructions : itineraryInstructions,
-        content, batch ? Math.min(1600, 260 * batch.length + 220) : guide ? 450 : input ? 1000 : 3200, Boolean(input || guide || batch))
+        content, batch ? Math.min(1600, 260 * batch.length + 220) : guide ? 450 : input ? 1000 : 3200, Boolean(input || guide || batch)]
+      const response = input ? await scheduleGroq(metrics.placement, ...args) : await requestGroq(...args)
       const tokenLimit = response.headers.get('x-ratelimit-limit-tokens')
       const tokenRemaining = response.headers.get('x-ratelimit-remaining-tokens')
       if (tokenLimit && tokenRemaining && /^\d+$/.test(tokenLimit) && /^\d+$/.test(tokenRemaining)) {
@@ -169,16 +210,13 @@ export default {
         headers.set('X-AI-Token-Remaining', tokenRemaining)
       }
       if (response.status === 429) {
-          if (batchResearch || inventorying) console.warn('guide request limited', JSON.stringify({ cause: 'GROQ_RATE_LIMITED' }))
-          headers.set('Retry-After', String(guideRetryDelay(response)))
+          metrics.providerLimit++
+          headers.set('Retry-After', response.headers.get('Retry-After') || '60')
           return reply(429, { error: 'PROVIDER_RATE_LIMITED' })
         }
       if (!response.ok) {
         const payload = await response.json().catch(() => null)
         const code = payload?.error?.code
-        console.warn('AI import provider rejected request', JSON.stringify({
-          status: response.status, code: typeof code === 'string' && /^[a-z0-9_.-]{1,80}$/i.test(code) ? code : 'unknown',
-        }))
         if ((input || guide || batch) && code === 'json_validate_failed') return reply(422, { error: 'INCOMPLETE_RESULT' })
         return reply(502, { error: 'AI_UNAVAILABLE' })
       }
@@ -238,7 +276,10 @@ export default {
           || typeof plan.reason !== 'string' || !plan.reason.trim() || plan.reason.length > 400) {
           return reply(422, placementFailure('INCOMPLETE_RESULT', place, input.destination))
         }
-        return reply(200, { day: plan.day, before: plan.before, time: plan.time, reason: plan.reason, title: place.title, address: place.address,
+        storeEvidence(place, placeResearch, plan.source)
+        const time = safeSuggestedTime(input.days[plan.day], plan.time, plan.category)
+        const reason = time ? `${plan.reason} 營業時間尚未核實，請確認。` : `${plan.reason} 無可確認的時段，請手動選擇時間。`
+        return reply(200, { day: plan.day, before: plan.before, time, reason, title: place.title, address: place.address,
           ...(isStopCategory(plan.category) ? { category: plan.category } : {}),
           mapLink: input.url.hostname === 'maps.app.goo.gl' ? input.url.href : '' })
       }
@@ -249,11 +290,13 @@ export default {
       })
       return reply(200, { plan })
     } catch (error) {
-      console.warn('AI import failed', JSON.stringify({ stage, name: error instanceof Error ? error.name : 'unknown' }))
+      if (error?.name === 'TimeoutError') metrics.timeout++
       if (stage === 'search') return reply(502, { error: 'SEARCH_UNAVAILABLE' })
       if (stage === 'firebase') return reply(503, { error: 'AUTH_UNAVAILABLE' })
       if (stage === 'groq') return reply(502, { error: error?.name === 'TimeoutError' ? 'AI_TIMEOUT' : 'AI_UNAVAILABLE' })
       return reply(503, { error: 'UNAVAILABLE' })
+    } finally {
+      if (arranging) console.info('schedule_metrics', JSON.stringify(metrics))
     }
   },
 }

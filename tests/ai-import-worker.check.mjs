@@ -53,6 +53,8 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
   let mapsCalls = 0
   let tavilyCalls = 0
   let forceVerificationLimit = false
+  let scheduleTimeout = false
+  let scheduleRetryAfter = ''
   const wikiQueries = new Set()
   let mapsLocation = 'https://www.google.com/maps/place/16+B%C3%A1nh+Cu%E1%BB%91n+B%C3%A0+Xu%C3%A2n,+D%E1%BB%91c+P.+Ho%C3%A8+Nhai,+Ba+%C4%90%C3%ACnh,+H%C3%A0+N%E1%BB%99i/data=!4m2'
   const mapsLink = 'https://maps.app.goo.gl/BJu4nAuTSCz4XfBf7'
@@ -102,6 +104,7 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
       return new Response(null, { status: 302, headers: { location: mapsLocation } })
     }
     calls++
+    if (scheduleTimeout) throw new DOMException('timeout', 'TimeoutError')
     assert.equal(new URL(url).hostname, 'api.groq.com')
     const payload = JSON.parse(init.body)
     assert.equal(payload.model, 'openai/gpt-oss-120b')
@@ -150,7 +153,7 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
       assert.equal(payload.response_format.json_schema.strict, true)
       assert.equal(payload.messages[1].content, '3/1 下午淺草，住上野')
     }
-    const headers = { 'x-ratelimit-limit-tokens': '8000', 'x-ratelimit-remaining-tokens': groqStatus === 429 ? '0' : '6200' }
+    const headers = { ...(scheduleRetryAfter ? { 'Retry-After': scheduleRetryAfter } : {}), 'x-ratelimit-limit-tokens': '8000', 'x-ratelimit-remaining-tokens': groqStatus === 429 ? '0' : '6200' }
     return groqStatus === 200 ? Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(result) } }] }, { headers })
       : new Response(null, { status: groqStatus, headers })
   })
@@ -194,8 +197,20 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
   result = { decision: 'accept', source: 'https://example.com/restaurant', day: 1, before: 0, time: '08:30', reason: 'Near the morning itinerary.', category: 'restaurant' }
   const placed = await arrange()
   assert.equal(placed.status, 200)
-  assert.deepEqual(await placed.json(), { day: result.day, before: result.before, time: result.time, reason: result.reason, category: 'restaurant', title: '16 Bánh Cuốn Bà Xuân',
+  assert.deepEqual(await placed.json(), { day: result.day, before: result.before, time: '08:30', reason: result.reason + ' 營業時間尚未核實，請確認。', category: 'restaurant', title: '16 Bánh Cuốn Bà Xuân',
     address: 'Dốc P. Hoè Nhai, Ba Đình, Hà Nội', mapLink: mapsLink })
+  groqStatus = 429
+  scheduleRetryAfter = '7'
+  const scheduleLimited = await arrange()
+  assert.equal(scheduleLimited.status, 429)
+  assert.equal((await scheduleLimited.json()).error, 'PROVIDER_RATE_LIMITED')
+  assert.equal(scheduleLimited.headers.get('Retry-After'), '7')
+  groqStatus = 200
+  scheduleRetryAfter = ''
+  scheduleTimeout = true
+  const timeout = await arrange()
+  assert.equal((await timeout.json()).error, 'AI_TIMEOUT')
+  scheduleTimeout = false
   result = { ...result, before: 4 }
   assert.equal((await arrange()).status, 422)
   result = { ...result, decision: 'outside', reason: '餐廳在台北，與越南行程不符。' }
@@ -219,7 +234,7 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
   assert.equal((await (await arrange()).json()).error, 'PLACE_UNRESOLVED')
   assert.equal(calls, before)
   assert.equal((await arrange({ ...schedule, link: 'https://maps.app.goo.gl.unrelated.example/location' })).status, 400)
-  assert.equal(mapsCalls, 8)
+  assert.equal(mapsCalls, 10)
   const research = () => send(signed, JSON.stringify({ name: 'Hoan Kiem Lake', address: 'Hanoi', findPhoto: true }), origin, 'research-place')
   result = { source: 0, description: 'A lake in Hanoi.' }
   assert.deepEqual(await (await research()).json(), {

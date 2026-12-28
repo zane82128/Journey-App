@@ -1,5 +1,5 @@
 import { venueNameKey } from '../../src/shared/guideNames.ts'
-import { groqModel, requestGroq } from '../ai/groq.mjs'
+import { requestGroq } from '../ai/groq.mjs'
 import { guideRetryDelay, openEvidence, sealEvidence } from './guideEvidence.mjs'
 import { commonsGuidePhoto, guideArticleImage, guidePhoto, tavilyResults } from './guideSources.mjs'
 
@@ -82,7 +82,7 @@ export async function supplementBatch(places, candidates, env, allowance, header
 async function verifySources(pending, env, headers, uid, searchErrors = [], queryCount = 0) {
   const found = pending.filter(entry => entry.results)
   let plan
-  let usage
+  let promptTokens = 0, completionTokens = 0, unknownUsage = 0
   let verificationError = ''
   if (found.length) {
     try {
@@ -101,7 +101,11 @@ async function verifySources(pending, env, headers, uid, searchErrors = [], quer
       }))), Math.min(2700, 200 * found.length + 300), true)
       if (response.ok) {
         const payload = await response.json()
-        usage = payload.usage?.total_tokens
+        if (Number.isSafeInteger(payload.usage?.prompt_tokens) && payload.usage.prompt_tokens >= 0 &&
+          Number.isSafeInteger(payload.usage?.completion_tokens) && payload.usage.completion_tokens >= 0) {
+          promptTokens = payload.usage.prompt_tokens
+          completionTokens = payload.usage.completion_tokens
+        } else unknownUsage++
         const result = payload.choices?.[0]
         if (result?.finish_reason === 'stop') plan = parseModelJSON(result.message.content)
         if (!Array.isArray(plan?.places)) verificationError = 'GROQ_INVALID_OUTPUT'
@@ -140,10 +144,10 @@ async function verifySources(pending, env, headers, uid, searchErrors = [], quer
     if (supplemental) return { ...place, ...supplemental, ...await candidatePhoto(candidate, results[entry.source]?.image) }
     return entry.source === -1 ? next : waiting()
   }))
-  if (queryCount || found.length) console.info('guide supplemental research', JSON.stringify({
-    queries: queryCount, candidatesWithResults: found.length,
+  if (queryCount || found.length) console.info('guide_metrics', JSON.stringify({
+    input: queryCount, output: found.length,
     confirmed: researched.filter((place, index) => pending[index].results && (place.description || place.suggestions?.length)).length,
-    notices, model: groqModel, tokens: usage,
+    retry: notices.length, promptTokens, completionTokens, unknownUsage,
   }))
   return researched
 }

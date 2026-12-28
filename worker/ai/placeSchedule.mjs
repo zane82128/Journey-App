@@ -46,7 +46,7 @@ export async function resolvePlace(url) {
     const longitude = Number(pin?.[2])
     const regionHint = latitude >= 24.95 && latitude <= 25.21 && longitude >= 121.44 && longitude <= 121.67
       ? '台北地區（台灣）' : ''
-    return title.trim() ? { title: title.trim().slice(0, 120), address: address.slice(0, 160), regionHint } : null
+    return title.trim() ? { title: title.trim().slice(0, 120), address: address.slice(0, 160), regionHint, ...(pin ? { pin: [latitude, longitude] } : {}) } : null
   } catch { return null }
 }
 
@@ -98,4 +98,49 @@ export function validSearchSource(value) {
     const url = new URL(value)
     return url.protocol === 'https:' && !url.username && !url.password && Boolean(url.hostname.includes('.'))
   } catch { return false }
+}
+
+// Isolate memory cache. Entries contain public evidence only and expire independently of any trip.
+const evidenceCache = new Map()
+const evidenceTtl = 30 * 60 * 1000
+export function evidenceKey(place) {
+  if (!Array.isArray(place.pin) || place.pin.length !== 2 || !place.pin.every(Number.isFinite) || Math.abs(place.pin[0]) > 90 || Math.abs(place.pin[1]) > 180) return ''
+  return JSON.stringify([place.pin, place.title.normalize('NFKC').trim().toLowerCase(), place.address.normalize('NFKC').trim().toLowerCase()])
+}
+export function readEvidence(place, now = Date.now()) {
+  const key = evidenceKey(place)
+  const entry = key && evidenceCache.get(key)
+  if (!entry) return ''
+  if (entry.expires <= now) { evidenceCache.delete(key); return '' }
+  return entry.research
+}
+export function storeEvidence(place, research, source, now = Date.now()) {
+  const key = evidenceKey(place)
+  if (!key || !validSearchSource(source) || !research.includes(source)) return
+  if (evidenceCache.size >= 100) evidenceCache.delete(evidenceCache.keys().next().value)
+  evidenceCache.set(key, { research, expires: now + evidenceTtl })
+}
+
+// Use a conservative 60-minute duration for a single time without an explicit end.
+export function safeSuggestedTime(day, proposed, category) {
+  const toMinutes = value => {
+    const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value)
+    return match ? Number(match[1]) * 60 + Number(match[2]) : null
+  }
+  const intervals = []
+  for (const entry of [...day.stops, ...day.timedNotes.split(' | ').filter(Boolean)]) {
+    const match = /^\s*([01]\d|2[0-3]):([0-5]\d)(?:\s*[-–—~～]\s*([01]\d|2[0-3]):([0-5]\d))?(?=$|\s|[·・])/u.exec(entry)
+    if (!match) continue
+    const start = Number(match[1]) * 60 + Number(match[2])
+    const end = match[3] ? Number(match[3]) * 60 + Number(match[4]) : start + 60
+    if (end < start) return ''
+    intervals.push([start, end])
+  }
+  const candidates = [proposed, ...(category === 'restaurant' || category === 'cafe' ? ['12:00', '18:00', '11:30', '13:00', '19:00'] : [])]
+  for (const candidate of candidates) {
+    const start = toMinutes(candidate)
+    if (start === null || start + 60 > 1440) continue
+    if (intervals.every(([from, to]) => start + 60 <= from || start >= to)) return candidate
+  }
+  return ''
 }
