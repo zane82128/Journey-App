@@ -46,6 +46,15 @@ try {
  await page.getByText('更多',{exact:true}).click()
  await page.getByRole('button',{name:'AI 安排地點'}).click()
  const schedule=page.getByRole('dialog',{name:'AI 安排地點'})
+ const linkInput=schedule.getByLabel('Google Maps 地點連結')
+ const first='https://maps.app.goo.gl/abcdefg', second='https://maps.app.goo.gl/hijklmn'
+ for(const pasted of [first+' '+second,first+'\n'+second,first+second]) {
+  await linkInput.fill(pasted)
+  await schedule.getByRole('button',{name:'安排到行程'}).click()
+  await expect(schedule.getByRole('alert')).toContainText('一次只能安排一個連結')
+  await expect(linkInput).toHaveValue(pasted)
+  expect(attempts).toBe(0)
+ }
  await schedule.getByLabel('Google Maps 地點連結').fill('https://maps.app.goo.gl/abcdefg')
  for(let i=0;i<2;i++){await schedule.getByRole('button',{name:'安排到行程'}).click();await expect(schedule.getByRole('alert')).toBeVisible()}
  await schedule.getByRole('button',{name:'自行加入行程'}).click()

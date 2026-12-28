@@ -41,13 +41,18 @@ export default function AiPlaceSchedule({ trip, saving, add, result }: {
   async function arrange(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (request.current || !link.trim()) return
+    const input = link.trim()
+    if (/\s/u.test(input) || (input.match(/https?:\/\//gi)?.length ?? 0) > 1) {
+      setError('目前一次只能安排一個連結。請保留原文，複製其中一個連結後再送出。')
+      return
+    }
     const controller = new AbortController()
     request.current = controller
     setBusy(true)
     setError('')
     setProposal(null)
     try {
-      const suggestion = await schedulePlace(link.trim(), trip, controller.signal)
+      const suggestion = await schedulePlace(input, trip, controller.signal)
       if (controller.signal.aborted) return
       if (!suggestion || typeof suggestion.title !== 'string' || !suggestion.title.trim()) throw new Error('INCOMPLETE_RESULT')
       const parsedTime = typeof suggestion.time === 'string' ? parseStopTime(suggestion.time) : null
@@ -74,8 +79,8 @@ export default function AiPlaceSchedule({ trip, saving, add, result }: {
     <form className="planner-create" onSubmit={arrange}>
       <p>AI 會先上網核對地點與旅程區域，提出適合的日期與時間供你確認。請先移除其中的私人資料。</p>
       <label>Google Maps 地點連結
-        <input type="url" inputMode="url" maxLength={2048} required value={link} disabled={busy}
-          onChange={event => {setLink(event.target.value);setManual(false);setProposal(null);setFailures(0)}} placeholder="https://maps.app.goo.gl/…" />
+        <textarea inputMode="url" rows={3} required value={link} disabled={busy}
+          onChange={event => {setLink(event.target.value);setManual(false);setProposal(null);setFailures(0);setError('')}} placeholder="https://maps.app.goo.gl/…" />
       </label>
       <button className="button" aria-busy={busy} disabled={busy || !link.trim()}>{busy ? '正在安排…' : '安排到行程'}</button>
       {error && <p role="alert">{error}</p>}
