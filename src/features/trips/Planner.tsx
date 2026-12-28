@@ -411,6 +411,35 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     setSelected(target.id)
     setLastPlacement({ dayId: target.id, stopId: stop.id, createdPlace, reason: suggestion.reason })
   }
+  async function addSuggestedBatch(items: PlaceSuggestion[], base: Trip) {
+    if (!canEdit || recovery || conflict || dirty || saving || saveInFlight.current || shown !== base || current.revision !== base.revision) throw new Error('TRIP_CHANGED')
+    const next = structuredClone(base)
+    for (const suggestion of items) {
+      const day = next.days[suggestion.day]
+      const url = mapsLink(suggestion.mapLink)
+      if (!day || !url || day.stops.length >= 40) throw new Error('INVALID_BATCH')
+      let place = next.places.find(item => mapsLink(item.mapUrl) === url)
+      if (!place) {
+        if (next.places.length >= maxTripPlaces) throw new Error('INVALID_BATCH')
+        place = { ...emptyPlace(), name: suggestion.title.trim(), address: suggestion.address.trim(), mapUrl: url }
+        if (!place.name) throw new Error('INVALID_BATCH')
+        next.places.push(place)
+      }
+      day.stops.push({ ...emptyStop(), title: suggestion.title.trim(), time: suggestion.time,
+        location: suggestion.address, placeId: place.id, ...(suggestion.category ? { category: suggestion.category } : {}) })
+    }
+    saveInFlight.current = true
+    setSaving(true)
+    try {
+      const saved = parseTrip(next.id, await updateTrip(next))
+      lastOwnCommit.current = saved
+      setCommitted(saved)
+      setSavedAt(new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()))
+    } finally {
+      saveInFlight.current = false
+      setSaving(false)
+    }
+  }
   function showPlacement() {
     if (!placedDay) return
     setSelected(placedDay.id)
@@ -695,7 +724,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
       <div className="trip-editor-tools">
       <div className="gesture-tool-handle gesture-sheet-handle" aria-hidden="true" {...editorSheet} />
       <button className="trip-tool-close icon-button" type="button" aria-label="關閉編輯工具" onClick={() => closeDialog(editorDialog.current)}><X size={20} /></button>
-      {aiImportEnabled && <div id="trip-editor-ai" hidden={editorTool !== 'ai'}><AiPlaceSchedule trip={shown} saving={saving} add={addSuggestedPlace}
+      {aiImportEnabled && <div id="trip-editor-ai" hidden={editorTool !== 'ai'}><AiPlaceSchedule trip={shown} saving={saving} add={addSuggestedPlace} addBatch={addSuggestedBatch}
         result={placedStop && lastPlacement && placedDay ? {
           title: placedStop.title, time: placedStop.time, day: shown.days.indexOf(placedDay) + 1,
           reason: lastPlacement.reason, show: showPlacement, undo: undoPlacement,

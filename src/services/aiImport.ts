@@ -91,8 +91,11 @@ export async function verifyGuideSources(tokens: string[], signal: AbortSignal) 
 }
 
 function retrySeconds(response: Response) {
-  const seconds = Number(response.headers.get('Retry-After'))
-  return Number.isFinite(seconds) && seconds > 0 ? Math.min(120, Math.ceil(seconds)) : 60
+  const header = response.headers.get('Retry-After')
+  const seconds = Number(header)
+  if (header && Number.isFinite(seconds) && seconds > 0) return Math.ceil(seconds)
+  const until = header ? Date.parse(header) : NaN
+  return Number.isFinite(until) ? Math.max(1, Math.ceil((until - Date.now()) / 1000)) : 60
 }
 
 export class AiRateLimitError extends Error {

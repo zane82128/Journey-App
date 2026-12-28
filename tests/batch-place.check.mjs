@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict'
+import { chromium, expect } from '@playwright/test'
+const base=process.env.TEST_APP_URL ?? 'http://127.0.0.1:4194/'
+const browser=await chromium.launch()
+try {
+ const page=await browser.newPage({viewport:{width:390,height:844}})
+ await page.goto(base)
+ const id=await page.evaluate(async base=>{
+  const {auth,authModule}=await (await import(base+'src/services/sharedItinerary.ts')).connection
+  if(!auth.emulatorConfig || auth.app.options.projectId!=='demo-hanoi')throw Error('demo only')
+  const sub=crypto.randomUUID()
+  await authModule.signInWithCredential(auth,authModule.GoogleAuthProvider.credential(JSON.stringify({sub,email:sub+'@example.com',email_verified:true,name:'Batch'})))
+  const {createTrip}=await import(base+'src/features/trips/trips.ts')
+  return createTrip(auth.currentUser.uid,'Batch fixture')
+ },base)
+ await page.goto(base+'#trip/'+id)
+ await page.getByRole('button',{name:'略過'}).click()
+ const read=()=>page.evaluate(async ({base,id})=>{
+  const {firestore,db}=await (await import(base+'src/services/sharedItinerary.ts')).connection
+  const trip=(await firestore.getDocFromServer(firestore.doc(db,'trips',id))).data()
+  const logs=await firestore.getDocsFromServer(firestore.collection(db,'tripActivities',id,'entries'))
+  return {trip,activities:logs.size}
+ },{base,id})
+ await page.getByText('更多',{exact:true}).click()
+ await page.getByRole('button',{name:'AI 安排地點'}).click()
+ const dialog=page.getByRole('dialog',{name:'AI 安排地點'})
+
+ const links=[
+  'https://maps.app.goo.gl/aaaaaaa',
+  'https://maps.app.goo.gl/bbbbbbb',
+  'https://www.google.com/maps/place/Foo,+Hanoi',
+  'https://maps.app.goo.gl/ddddddd',
+  'https://maps.app.goo.gl/eeeeeee',
+ ]
+ const titles=['A','B','C','D','E'], slots=['09:00','10:15','11:30','12:45','14:00']
+ const calls=[]
+ await page.route('**/schedule-place',route=>{
+  const req=JSON.parse(route.request().postDataJSON().text)
+  calls.push(req.link)
+  const index=links.indexOf(req.link)
+  if(index<0) throw Error('unexpected link '+req.link)
+  if(index===1 && calls.filter(x=>x===req.link).length===1)
+   return route.fulfill({status:429,headers:{'Retry-After':'1','Access-Control-Expose-Headers':'Retry-After'},json:{error:'PROVIDER_RATE_LIMITED'}})
+  return route.fulfill({json:{day:0,before:0,time:slots[index],reason:'Test',title:titles[index],address:'Hanoi',category:'restaurant',mapLink:req.link}})
+ })
+ const raw=links[0]+','+links[1]+links[2]+'\ninvalid\n'+links[3]+' '+links[4]
+ const input=dialog.getByLabel('Google Maps 地點連結')
+ const batch=dialog.getByRole('region',{name:'批次安排預覽'})
+ const before=await read()
+ await input.fill(raw)
+ await dialog.getByRole('button',{name:'安排到行程'}).click()
+ await expect(batch.locator('li')).toHaveCount(6)
+ await expect(batch.getByText('不支援或無效的 Google Maps 連結。')).toBeVisible()
+ for(const link of links) await expect(batch.getByText(link,{exact:true})).toBeVisible()
+ await batch.getByRole('button',{name:'逐筆安排'}).click()
+ await expect(batch.getByText('已達用量上限，請稍後重試。')).toBeVisible()
+ await expect(batch.getByRole('checkbox',{name:'A'})).toBeChecked()
+ await batch.getByRole('button',{name:'取消預覽'}).click()
+ await expect(batch).toHaveCount(0)
+ await expect(input).toHaveValue(raw)
+ assert.deepEqual(await read(),before)
+
+ // A new preview starts independently; the first transient failure occurred above.
+ // Force another failure for B to exercise retention within this preview.
+ let failAgain=true
+ await page.unroute('**/schedule-place')
+ calls.length=0
+ await page.route('**/schedule-place',route=>{
+  const req=JSON.parse(route.request().postDataJSON().text)
+  calls.push(req.link)
+  const index=links.indexOf(req.link)
+  if(index<0) throw Error('unexpected link '+req.link)
+  if(index===1 && failAgain){ failAgain=false; return route.fulfill({status:429,headers:{'Retry-After':'1','Access-Control-Expose-Headers':'Retry-After'},json:{error:'PROVIDER_RATE_LIMITED'}}) }
+  return route.fulfill({json:{day:0,before:0,time:slots[index],reason:'Test',title:titles[index],address:'Hanoi',category:'restaurant',mapLink:req.link}})
+ })
+ await dialog.getByRole('button',{name:'安排到行程'}).click()
+ await batch.getByRole('button',{name:'逐筆安排'}).click()
+ await expect(batch.getByText('已達用量上限，請稍後重試。')).toBeVisible()
+ await expect(batch.getByRole('checkbox',{name:'A'})).toBeChecked()
+ const pending=batch.getByRole('button',{name:'逐筆安排'})
+ await expect(pending).toBeEnabled({timeout:5000})
+ await pending.click()
+ await expect(batch.getByRole('checkbox',{name:'E'})).toBeChecked()
+ await expect(batch.getByRole('checkbox',{name:'A'})).toBeChecked()
+ await batch.getByRole('button',{name:'重試失敗項目'}).click()
+ await expect(batch.getByRole('checkbox',{name:'B'})).toBeChecked()
+ assert.deepEqual(calls,[links[0],links[1],links[2],links[3],links[4],links[1]])
+ const times=batch.getByLabel('時間',{exact:true})
+ await times.nth(1).fill('09:30')
+ await batch.getByRole('button',{name:'確認加入'}).click()
+ await expect(batch.getByRole('status')).toContainText('重疊')
+ assert.deepEqual(await read(),before)
+ await times.nth(1).fill(slots[1])
+ await batch.getByRole('button',{name:'確認加入'}).click()
+ await expect(batch.getByText('已加入選取的地點。')).toBeVisible()
+ const after=await read()
+ assert.equal(after.trip.revision,before.trip.revision+1)
+ assert.equal(after.activities,before.activities+1)
+ assert.deepEqual(after.trip.places.map(x=>x.mapUrl).sort(),[...links].sort())
+ assert.equal(after.trip.days[0].stops.length,5)
+ assert.deepEqual(after.trip.days[0].stops.map(x=>x.time),slots)
+
+ // Simulate another client committing while a later preview is open.
+ await page.unroute('**/schedule-place')
+ await page.route('**/schedule-place',route=>{
+  const req=JSON.parse(route.request().postDataJSON().text)
+  const index=links.indexOf(req.link)
+  return route.fulfill({json:{day:0,before:0,time:index===0?'16:00':'17:15',reason:'Test',title:titles[index],address:'Hanoi',category:'restaurant',mapLink:req.link}})
+ })
+ await input.fill(links[0]+' '+links[1])
+ await dialog.getByRole('button',{name:'安排到行程'}).click()
+ await batch.getByRole('button',{name:'逐筆安排'}).click()
+ await expect(batch.getByRole('checkbox',{name:'B'})).toBeChecked()
+ await page.evaluate(async ({base,id})=>{
+  const {firestore,db}=await (await import(base+'src/services/sharedItinerary.ts')).connection
+  const {parseTrip}=await import(base+'src/features/trips/tripModels.ts')
+  const {updateTrip}=await import(base+'src/features/trips/trips.ts')
+  const data=(await firestore.getDocFromServer(firestore.doc(db,'trips',id))).data()
+  const trip=parseTrip(id,data)
+  await updateTrip({...trip,destination:'Collaborator update'})
+ },{base,id})
+ await expect(batch.getByRole('alert')).toContainText('旅程已有變更')
+ await expect(batch.getByRole('button',{name:'確認加入'})).toBeDisabled()
+ const changed=await read()
+ assert.equal(changed.trip.revision,after.trip.revision+1)
+ assert.equal(changed.activities,after.activities+1)
+ const normalized=await page.evaluate(async ({base,after,changed})=>{
+  const {parseTrip}=await import(base+'src/features/trips/tripModels.ts')
+  return [parseTrip('fixture',after.trip),parseTrip('fixture',changed.trip)]
+ },{base,after,changed})
+ assert.deepEqual(normalized[1].places,normalized[0].places)
+ assert.deepEqual(normalized[1].days,normalized[0].days)
+ assert.deepEqual(await read(),changed)
+ const stranger=await browser.newPage()
+ await stranger.goto(base)
+ const denial=await stranger.evaluate(async ({base,id,data})=>{
+  const {auth,authModule}=await (await import(base+'src/services/sharedItinerary.ts')).connection
+  const sub=crypto.randomUUID()
+  await authModule.signInWithCredential(auth,authModule.GoogleAuthProvider.credential(JSON.stringify({sub,email:sub+'@example.com',email_verified:true,name:'Stranger'})))
+  const {parseTrip}=await import(base+'src/features/trips/tripModels.ts')
+  const {updateTrip}=await import(base+'src/features/trips/trips.ts')
+  try { await updateTrip(parseTrip(id,data)); return 'unexpected success' }
+  catch(error) { return error.code || error.message }
+ },{base,id,data:changed.trip})
+ assert.equal(denial,'permission-denied')
+ await stranger.close()
+ assert.deepEqual(await read(),changed)
+ console.log('PASS five links, comma and adjacent split, cancel, partial retry, conflict and atomic batch')
+}finally{await browser.close()}

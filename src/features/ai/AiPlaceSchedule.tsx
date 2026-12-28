@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Sparkles } from 'lucide-react'
+import BatchPlaceSchedule from './BatchPlaceSchedule'
 import { AiResponseError, schedulePlace, type PlaceSuggestion } from '../../services/aiImport'
 import { mapsLink, parseStopTime, type Trip } from '../trips/trips'
 
@@ -21,14 +22,15 @@ const errors: Record<string, string> = {
   NO_SPACE: '每天的行程項目都已滿，請先騰出一個位置。',
 }
 
-export default function AiPlaceSchedule({ trip, saving, add, result }: {
-  trip: Trip; saving: boolean; add: (suggestion: PlaceSuggestion) => void
+export default function AiPlaceSchedule({ trip, saving, add, addBatch, result }: {
+  trip: Trip; saving: boolean; add: (suggestion: PlaceSuggestion) => void; addBatch: (items: PlaceSuggestion[], base: Trip) => Promise<void>
   result?: { title: string; day: number; time: string; reason: string; show: () => void; undo: () => void }
 }) {
   const [link, setLink] = useState('')
   const [busy, setBusy] = useState(false)
   const [proposal, setProposal] = useState<{ trip: Trip; suggestion: PlaceSuggestion } | null>(null)
   const [error, setError] = useState('')
+  const [batch, setBatch] = useState('')
   const [manual, setManual] = useState(false)
   const [manualDay, setManualDay] = useState('')
   const [manualTime, setManualTime] = useState('')
@@ -43,7 +45,8 @@ export default function AiPlaceSchedule({ trip, saving, add, result }: {
     if (request.current || !link.trim()) return
     const input = link.trim()
     if (/\s/u.test(input) || (input.match(/https?:\/\//gi)?.length ?? 0) > 1) {
-      setError('目前一次只能安排一個連結。請保留原文，複製其中一個連結後再送出。')
+      setBatch(link)
+      setError('')
       return
     }
     const controller = new AbortController()
@@ -80,11 +83,12 @@ export default function AiPlaceSchedule({ trip, saving, add, result }: {
       <p>AI 會先上網核對地點與旅程區域，提出適合的日期與時間供你確認。請先移除其中的私人資料。</p>
       <label>Google Maps 地點連結
         <textarea inputMode="url" rows={3} required value={link} disabled={busy}
-          onChange={event => {setLink(event.target.value);setManual(false);setProposal(null);setFailures(0);setError('')}} placeholder="https://maps.app.goo.gl/…" />
+          onChange={event => {setLink(event.target.value);setManual(false);setProposal(null);setFailures(0);setError('');setBatch('')}} placeholder="https://maps.app.goo.gl/…" />
       </label>
       <button className="button" aria-busy={busy} disabled={busy || !link.trim()}>{busy ? '正在安排…' : '安排到行程'}</button>
       {error && <p role="alert">{error}</p>}
     </form>
+    {batch && <BatchPlaceSchedule key={batch} raw={batch} trip={trip} saving={saving} apply={addBatch} onCancel={() => setBatch('')}/>}
     {error && failures >= 2 && !manual && <button type="button" className="map" onClick={() => { setManual(true);setManualDay('');setManualTime('');setManualTitle('') }}>自行加入行程</button>}
     {proposal?.trip === trip && <section className="ai-place-result" aria-label="安排建議">
       <p><strong>{proposal.suggestion.title}</strong>{!manual && ` · Day ${proposal.suggestion.day + 1} · ${proposal.suggestion.time}`}</p>

@@ -48,10 +48,13 @@ try {
  const schedule=page.getByRole('dialog',{name:'AI 安排地點'})
  const linkInput=schedule.getByLabel('Google Maps 地點連結')
  const first='https://maps.app.goo.gl/abcdefg', second='https://maps.app.goo.gl/hijklmn'
- for(const pasted of [first+' '+second,first+'\n'+second,first+second]) {
+ for(const pasted of [first+' '+second,first+'\n'+second,first+second,first+','+second]) {
   await linkInput.fill(pasted)
   await schedule.getByRole('button',{name:'安排到行程'}).click()
-  await expect(schedule.getByRole('alert')).toContainText('一次只能安排一個連結')
+  const batch=schedule.getByRole('region',{name:'批次安排預覽'})
+  await expect(batch.locator('li')).toHaveCount(2)
+  await expect(batch).toContainText(first)
+  await expect(batch).toContainText(second)
   await expect(linkInput).toHaveValue(pasted)
   expect(attempts).toBe(0)
  }
