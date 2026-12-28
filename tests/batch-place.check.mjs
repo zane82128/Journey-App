@@ -34,12 +34,18 @@ try {
  ]
  const titles=['A','B','C','D','E'], slots=['09:00','10:15','11:30','12:45','14:00']
  const calls=[]
- await page.route('**/schedule-place',route=>{
+ let releaseHeld
+ const held=new Promise(resolve=>{releaseHeld=resolve})
+ await page.route('**/schedule-place',async route=>{
   const req=JSON.parse(route.request().postDataJSON().text)
   const index=links.indexOf(req.link)
   if(index<0) throw Error('unexpected link '+req.link)
   calls.push({link:req.link,at:Date.now()})
   const count=calls.filter(x=>x.link===req.link).length
+  if(index===2 && count===3) {
+   await held
+   return route.fulfill({json:{day:0,before:0,time:slots[index],reason:'Test',title:titles[index],address:'Hanoi',category:'restaurant',mapLink:req.link}}).catch(()=>{})
+  }
   if((index===1 && count===1) || (index===2 && count<=2))
    return route.fulfill({status:429,headers:{'Retry-After':'1','Access-Control-Expose-Headers':'Retry-After'},json:{error:'PROVIDER_RATE_LIMITED'}})
   return route.fulfill({json:{day:0,before:0,time:slots[index],reason:'Test',title:titles[index],address:'Hanoi',category:'restaurant',mapLink:req.link}})
@@ -78,8 +84,16 @@ try {
  await expect(failed.getByText('已達用量上限，請稍後重試。')).toBeVisible()
  assert.ok(calls.find(x=>x.link===links[3]).at-calls.filter(x=>x.link===links[2])[1].at>=900)
  await failed.getByRole('button',{name:'重試此項目'}).click()
+ await expect.poll(()=>calls.filter(x=>x.link===links[2]).length).toBe(3)
+ await batch.getByRole('button',{name:'暫停安排'}).click()
+ releaseHeld()
+ await expect(failed.getByText('已暫停，請重試此項目。')).toBeVisible()
+ await expect(failed.getByRole('button',{name:'重試此項目'})).toBeEnabled()
+ for(const title of ['A','B','D','E']) await expect(batch.getByRole('checkbox',{name:title})).toBeChecked()
+ assert.deepEqual(await read(),before)
+ await failed.getByRole('button',{name:'重試此項目'}).click()
  await expect(batch.getByRole('checkbox',{name:'C'})).toBeChecked()
- assert.deepEqual(calls.map(x=>x.link),[links[0],links[1],links[1],links[2],links[2],links[3],links[4],links[2]])
+ assert.deepEqual(calls.map(x=>x.link),[links[0],links[1],links[1],links[2],links[2],links[3],links[4],links[2],links[2]])
  const times=batch.getByLabel('時間',{exact:true})
  await times.nth(1).fill('09:30')
  await batch.getByRole('button',{name:'確認加入'}).click()
@@ -211,6 +225,10 @@ try {
  const staleAt=await page.evaluate(()=>window.__batchStaleAt)
  assert.ok(staleAt>0, 'stale alert timestamp recorded')
  const staleBaseline=await read()
+ assert.equal(staleBaseline.trip.revision,noteBaseline.trip.revision+1)
+ assert.equal(staleBaseline.activities,noteBaseline.activities+1)
+ assert.deepEqual(staleBaseline.trip.days,noteBaseline.trip.days)
+ assert.deepEqual(staleBaseline.trip.places,noteBaseline.trip.places)
  const lastRequest=abortedRequests.at(-1)
  await page.waitForTimeout(Math.max(0,lastRequest.at+retryAfter*1000+300-Date.now()))
  assert.ok(abortedRequests.length>=2)

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AiRateLimitError, schedulePlace, type PlaceSuggestion } from '../../services/aiImport'
 import { splitScheduleNotes } from '../../shared/splitSchedule'
 import { mapsLink, parseStopTime, type Trip } from '../trips/trips'
@@ -51,7 +51,7 @@ export default function BatchPlaceSchedule({ raw, trip, saving, apply, onCancel 
   const controller = useRef<AbortController | null>(null)
   const busy = useRef(false)
   const deadline = useRef(0)
-  useEffect(() => () => controller.current?.abort(), [])
+  useLayoutEffect(() => () => controller.current?.abort(), [])
   useEffect(() => {
     if (!cooldown) return
     const timer = window.setInterval(() => {
@@ -61,7 +61,7 @@ export default function BatchPlaceSchedule({ raw, trip, saving, apply, onCancel 
     return () => window.clearInterval(timer)
   }, [cooldown])
   const stale = base !== trip
-  useEffect(() => { if (stale) controller.current?.abort() }, [stale])
+  useLayoutEffect(() => { if (stale) controller.current?.abort() }, [stale])
   async function process(target: 'pending' | 'failed' | number) {
     if (busy.current || stale || Date.now() < deadline.current) return
     busy.current = true
@@ -123,8 +123,11 @@ export default function BatchPlaceSchedule({ raw, trip, saving, apply, onCancel 
         }
       }
     } finally {
-      if (abort.signal.aborted && activeIndex !== null && next[activeIndex].status === 'pending') {
-        next[activeIndex] = { ...next[activeIndex], message: '已暫停，繼續後重試。' }
+      if (abort.signal.aborted && activeIndex !== null) {
+        const active = next[activeIndex]
+        if (active.status === 'pending' || active.status === 'failed') {
+          next[activeIndex] = { ...active, message: active.status === 'failed' ? '已暫停，請重試此項目。' : '已暫停，繼續後重試。' }
+        }
       }
       if (controller.current === abort) controller.current = null
       busy.current = false
