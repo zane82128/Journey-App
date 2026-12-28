@@ -169,10 +169,12 @@ try {
  }
  // Unmounting or making the input stale during cooldown must abort the queue.
  await page.unroute('**/schedule-place')
- let abortedCalls=0
+ const abortedRequests=[]
+ let retryAfter=1
  await page.route('**/schedule-place',route=>{
-  abortedCalls++
-  return route.fulfill({status:429,headers:{'Retry-After':'1','Access-Control-Expose-Headers':'Retry-After'},json:{error:'PROVIDER_RATE_LIMITED'}})
+  const req=JSON.parse(route.request().postDataJSON().text)
+  abortedRequests.push({link:req.link,at:Date.now()})
+  return route.fulfill({status:429,headers:{'Retry-After':String(retryAfter),'Access-Control-Expose-Headers':'Retry-After'},json:{error:'PROVIDER_RATE_LIMITED'}})
  })
  await input.fill(links[0]+' '+links[1])
  await dialog.getByRole('button',{name:'安排到行程'}).click()
@@ -180,13 +182,24 @@ try {
  await expect(batch.getByText(/第 1 \/ 2 筆，等待 1 秒/)).toBeVisible()
  await input.fill(links[0])
  await page.waitForTimeout(1200)
- assert.equal(abortedCalls,1)
+ assert.equal(abortedRequests.length,1)
  assert.deepEqual(await read(),noteBaseline)
 
+ retryAfter=5
+ await page.evaluate(()=>{
+  window.__batchStaleAt=0
+  const observer=new MutationObserver(()=>{
+   if(document.querySelector('[aria-label="批次安排預覽"] [role="alert"]')?.textContent?.includes('旅程已有變更')) {
+    window.__batchStaleAt=Date.now()
+    observer.disconnect()
+   }
+  })
+  observer.observe(document.body,{childList:true,subtree:true,characterData:true})
+ })
  await input.fill(links[0]+' '+links[1])
  await dialog.getByRole('button',{name:'安排到行程'}).click()
  await batch.getByRole('button',{name:'逐筆安排'}).click()
- await expect(batch.getByText(/第 1 \/ 2 筆，等待 1 秒/)).toBeVisible()
+ await expect(batch.getByText(/第 1 \/ 2 筆，等待 [1-5] 秒/)).toBeVisible()
  await page.evaluate(async ({base,id})=>{
   const {firestore,db}=await (await import(base+'src/services/sharedItinerary.ts')).connection
   const {parseTrip}=await import(base+'src/features/trips/tripModels.ts')
@@ -195,9 +208,15 @@ try {
   await updateTrip({...parseTrip(id,data),destination:'Changed during cooldown'})
  },{base,id})
  await expect(batch.getByRole('alert')).toContainText('旅程已有變更')
+ const staleAt=await page.evaluate(()=>window.__batchStaleAt)
+ assert.ok(staleAt>0, 'stale alert timestamp recorded')
  const staleBaseline=await read()
- await page.waitForTimeout(1200)
- assert.equal(abortedCalls,2)
+ const lastRequest=abortedRequests.at(-1)
+ await page.waitForTimeout(Math.max(0,lastRequest.at+retryAfter*1000+300-Date.now()))
+ assert.ok(abortedRequests.length>=2)
+ assert.ok(abortedRequests.every(request=>request.link===links[0]))
+ assert.deepEqual(abortedRequests.filter(request=>request.at>staleAt),[], 'no requests after stale alert')
  assert.deepEqual(await read(),staleBaseline)
+ console.log('stale queue trace:',JSON.stringify({requests:abortedRequests.map(request=>({link:request.link,relativeMs:request.at-staleAt})),staleAt:0,deadlineMs:lastRequest.at-staleAt+retryAfter*1000}))
  console.log('PASS five links, comma and adjacent split, cancel, partial retry, conflict and atomic batch')
 }finally{await browser.close()}
