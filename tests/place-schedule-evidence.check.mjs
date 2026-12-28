@@ -6,7 +6,7 @@ test('public evidence is exact-identity scoped, expires and excludes trip schedu
   const place = { title: 'Cafe', address: 'Hanoi', pin: [21.01, 105.85] }
   const research = 'Verified public source https://example.org/cafe'
   storeEvidence(place, research, 'https://example.org/cafe', 100)
-  assert.equal(readEvidence(place, 101), research)
+  assert.equal(readEvidence(place, 100 + 30 * 60 * 1000 - 1), research)
   assert.equal(readEvidence({ ...place, pin: [21.02, 105.85] }, 101), '')
   assert.equal(readEvidence({ ...place, title: 'Other' }, 101), '')
   assert.equal(readEvidence(place, 100 + 30 * 60 * 1000), '')

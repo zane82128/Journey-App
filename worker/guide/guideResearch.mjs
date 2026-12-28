@@ -110,10 +110,12 @@ async function verifySources(pending, env, headers, uid, searchErrors = [], quer
         if (result?.finish_reason === 'stop') plan = parseModelJSON(result.message.content)
         if (!Array.isArray(plan?.places)) verificationError = 'GROQ_INVALID_OUTPUT'
       } else {
+        unknownUsage++
         verificationError = response.status === 429 ? 'GROQ_RATE_LIMITED' : `GROQ_HTTP_${response.status}`
         if (response.status === 429) headers.set('Retry-After', String(guideRetryDelay(response)))
       }
     } catch {
+      unknownUsage++
       verificationError = 'GROQ_REQUEST_FAILED'
     }
   }
@@ -147,7 +149,7 @@ async function verifySources(pending, env, headers, uid, searchErrors = [], quer
   if (queryCount || found.length) console.info('guide_metrics', JSON.stringify({
     input: queryCount, output: found.length,
     confirmed: researched.filter((place, index) => pending[index].results && (place.description || place.suggestions?.length)).length,
-    retry: notices.length, promptTokens, completionTokens, unknownUsage,
+    retry: 0, promptTokens, completionTokens, unknownUsage,
   }))
   return researched
 }

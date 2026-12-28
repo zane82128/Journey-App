@@ -276,7 +276,7 @@ export default {
           || typeof plan.reason !== 'string' || !plan.reason.trim() || plan.reason.length > 400) {
           return reply(422, placementFailure('INCOMPLETE_RESULT', place, input.destination))
         }
-        storeEvidence(place, placeResearch, plan.source)
+        if (!metrics.cacheHit) storeEvidence(place, placeResearch, plan.source)
         const time = safeSuggestedTime(input.days[plan.day], plan.time, plan.category)
         const reason = time ? `${plan.reason} 營業時間尚未核實，請確認。` : `${plan.reason} 無可確認的時段，請手動選擇時間。`
         return reply(200, { day: plan.day, before: plan.before, time, reason, title: place.title, address: place.address,

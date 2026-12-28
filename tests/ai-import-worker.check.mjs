@@ -53,6 +53,12 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
   let mapsCalls = 0
   let tavilyCalls = 0
   let forceVerificationLimit = false
+  let forceVerificationTimeout = false
+  let includeUsage = false
+  const guideMetrics = []
+  context.mock.method(console, 'info', (label, payload) => {
+    if (label === 'guide_metrics') guideMetrics.push(JSON.parse(payload))
+  })
   let scheduleTimeout = false
   let scheduleRetryAfter = ''
   const wikiQueries = new Set()
@@ -128,6 +134,7 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
             assert.equal(content.length, 1)
             assert.equal(content[0].results.length, 1)
             if (forceVerificationLimit) return new Response(null, { status: 429 })
+            if (forceVerificationTimeout) throw new DOMException('timeout', 'TimeoutError')
             result = content[0].kind === 'recommendation'
               ? { places: [{ index: content[0].index, suggestions: [{ name: 'Egg Coffee Cafe', source: 0,
                 category: 'restaurant', address: 'Old Quarter', description: 'A cafe serving egg coffee.' },
@@ -154,7 +161,7 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
       assert.equal(payload.messages[1].content, '3/1 下午淺草，住上野')
     }
     const headers = { ...(scheduleRetryAfter ? { 'Retry-After': scheduleRetryAfter } : {}), 'x-ratelimit-limit-tokens': '8000', 'x-ratelimit-remaining-tokens': groqStatus === 429 ? '0' : '6200' }
-    return groqStatus === 200 ? Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(result) } }] }, { headers })
+    return groqStatus === 200 ? Response.json({ ...(includeUsage ? { usage: { prompt_tokens: 123, completion_tokens: 45 } } : {}), choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(result) } }] }, { headers })
       : new Response(null, { status: groqStatus, headers })
   })
   const send = (value, body = '3/1 下午淺草，住上野', allowedOrigin = origin, path = 'import') => worker.fetch(new Request('https://example.workers.dev/' + path, {
@@ -235,6 +242,27 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
   assert.equal(calls, before)
   assert.equal((await arrange({ ...schedule, link: 'https://maps.app.goo.gl.unrelated.example/location' })).status, 400)
   assert.equal(mapsCalls, 10)
+  const originalNow = Date.now
+  const start = originalNow()
+  let cacheNow = start
+  const mockedClock = context.mock.method(Date, 'now', () => cacheNow)
+  try {
+    mapsLocation = 'https://www.google.com/maps/place/Cache+Fixture,+Hanoi/data=!3d21.01!4d105.85'
+    result = { decision: 'accept', source: 'https://example.com/restaurant', day: 1, before: 0, time: '08:30', reason: 'Nearby', category: 'restaurant' }
+    const firstCalls = calls
+    const cacheToken = await token({ exp: now + 4000 })
+    const arrangeCache = () => send(cacheToken, JSON.stringify(schedule), origin, 'schedule-place')
+    assert.equal((await arrangeCache()).status, 200)
+    assert.equal(calls - firstCalls, 2)
+    cacheNow = start + 30 * 60 * 1000 - 1
+    assert.equal((await arrangeCache()).status, 200)
+    assert.equal(calls - firstCalls, 3)
+    cacheNow = start + 30 * 60 * 1000
+    assert.equal((await arrangeCache()).status, 200)
+    assert.equal(calls - firstCalls, 5)
+  } finally {
+    mockedClock.mock.restore()
+  }
   const research = () => send(signed, JSON.stringify({ name: 'Hoan Kiem Lake', address: 'Hanoi', findPhoto: true }), origin, 'research-place')
   result = { source: 0, description: 'A lake in Hanoi.' }
   assert.deepEqual(await (await research()).json(), {
@@ -270,12 +298,18 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
   assert.equal(tavilyCalls, 0)
   assert.equal((await withoutBudget.json()).places[1].websiteUrl, undefined)
   assert.equal((await requestBatch(11)).status, 400)
+  includeUsage = true
   const withBudget = await requestBatch(1)
+  includeUsage = false
   assert.equal(withBudget.headers.get('X-Tavily-Search-Count'), '1')
   const supplemented = await withBudget.json()
   assert.equal(tavilyCalls, 1)
   assert.equal(supplemented.places[0].websiteUrl, 'https://en.wikipedia.org/?curid=42')
   assert.equal(supplemented.places[1].websiteUrl, 'https://restaurant.example/menu')
+  assert.equal(guideMetrics.at(-1).retry, 0)
+  assert.equal(guideMetrics.at(-1).unknownUsage, 0)
+  assert.equal(guideMetrics.at(-1).promptTokens, 123)
+  assert.equal(guideMetrics.at(-1).completionTokens, 45)
 
   const guideInventory = body => send(signed, JSON.stringify(body), origin, 'inventory-guide')
   result = { topics: [
@@ -307,12 +341,20 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
   result = { places: [{ index: 0, name: 'Hoan Kiem Lake', category: 'attraction', source: 0, description: 'A lake in Hanoi.' }] }
   const partial = await batchMixed(1)
   assert.equal(partial.headers.get('X-Guide-Notices'), 'GROQ_RATE_LIMITED')
+  assert.equal(guideMetrics.at(-1).retry, 0)
+  assert.equal(guideMetrics.at(-1).unknownUsage, 1)
   const partialPlaces = (await partial.json()).places
   assert.equal(partialPlaces[0].websiteUrl, 'https://en.wikipedia.org/?curid=42')
   assert.equal(partialPlaces[1].status, 'verifying')
   const evidence = partialPlaces[1].evidenceToken
   assert.ok(evidence)
   assert.ok(!evidence.includes('cafe.example'))
+  forceVerificationLimit = false
+  forceVerificationTimeout = true
+  await batchMixed(1)
+  assert.equal(guideMetrics.at(-1).retry, 0)
+  assert.equal(guideMetrics.at(-1).unknownUsage, 1)
+  forceVerificationTimeout = false
   const attempted = tavilyCalls
   forceVerificationLimit = false
   const verify = value => send(signed, JSON.stringify({ tokens: [value] }), origin, 'verify-guide-sources')
