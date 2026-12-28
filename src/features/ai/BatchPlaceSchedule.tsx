@@ -3,7 +3,7 @@ import { AiRateLimitError, schedulePlace, type PlaceSuggestion } from '../../ser
 import { splitScheduleNotes } from '../../shared/splitSchedule'
 import { mapsLink, parseStopTime, type Trip } from '../trips/trips'
 
-type Row = { link: string; status: 'pending' | 'ready' | 'failed' | 'invalid'; selected: boolean; suggestion?: PlaceSuggestion; message?: string }
+type Row = { link: string; status: 'pending' | 'ready' | 'failed' | 'invalid'; selected: boolean; suggestion?: PlaceSuggestion; message?: string; autoRetries?: number }
 const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/
 function splitLinks(input: string) {
   return input.replace(/[,，](?=\s*https?:\/\/)/giu, '\n').split(/(?=https?:\/\/)|\s+/iu).map(item => item.trim()).filter(Boolean)
@@ -46,6 +46,7 @@ export default function BatchPlaceSchedule({ raw, trip, saving, apply, onCancel 
   const [working, setWorking] = useState(false)
   const [message, setMessage] = useState('')
   const [cooldown, setCooldown] = useState(0)
+  const [currentRow, setCurrentRow] = useState<number | null>(null)
   const [base] = useState(trip)
   const controller = useRef<AbortController | null>(null)
   const busy = useRef(false)
@@ -61,7 +62,7 @@ export default function BatchPlaceSchedule({ raw, trip, saving, apply, onCancel 
   }, [cooldown])
   const stale = base !== trip
   useEffect(() => { if (stale) controller.current?.abort() }, [stale])
-  async function process(failedOnly: boolean) {
+  async function process(target: 'pending' | 'failed' | number) {
     if (busy.current || stale || Date.now() < deadline.current) return
     busy.current = true
     setWorking(true)
@@ -75,35 +76,62 @@ export default function BatchPlaceSchedule({ raw, trip, saving, apply, onCancel 
       const day = reservations.days[row.suggestion.day]
       if (day) day.stops.push({ id: crypto.randomUUID(), title: row.suggestion.title, time: row.suggestion.time, location: '', note: '' })
     }
-    for (let index = 0; index < next.length; index++) {
-      const row = next[index]
-      if (row.status !== (failedOnly ? 'failed' : 'pending')) continue
-      try {
-        const suggestion = await schedulePlace(row.link, reservations, abort.signal)
-        if (abort.signal.aborted) break
-        if (!suggestion || typeof suggestion.title !== 'string' || !suggestion.title.trim() ||
-          !Number.isInteger(suggestion.day) || !reservations.days[suggestion.day] ||
-          typeof suggestion.time !== 'string') throw new Error('INCOMPLETE_RESULT')
-        const day = reservations.days[suggestion.day]
-        const validTime = timePattern.test(suggestion.time) && !overlaps(day, suggestion.time)
-        next[index] = { ...row, status: 'ready', selected: validTime, suggestion: { ...suggestion, mapLink: row.link, time: validTime ? suggestion.time : '' }, message: validTime ? '' : '請手動選擇未衝突的時間。' }
-        if (validTime) day.stops.push({ id: crypto.randomUUID(), title: suggestion.title, time: suggestion.time, location: '', note: '' })
-      } catch (error) {
-        if (abort.signal.aborted) break
-        next[index] = { ...row, status: 'failed', selected: false, message: error instanceof AiRateLimitError ? '已達用量上限，請稍後重試。' : '無法安排此地點，可重試。' }
-        if (error instanceof AiRateLimitError) {
-          deadline.current = Date.now() + error.retryAfter * 1000
-          setCooldown(error.retryAfter)
-          setRows([...next])
-          break
+    const waitForCooldown = () => new Promise<void>(resolve => {
+      if (abort.signal.aborted || Date.now() >= deadline.current) { resolve(); return }
+      const finish = () => { window.clearTimeout(timer); abort.signal.removeEventListener('abort', finish); resolve() }
+      const timer = window.setTimeout(finish, Math.max(0, deadline.current - Date.now()))
+      abort.signal.addEventListener('abort', finish, { once: true })
+    })
+    let activeIndex: number | null = null
+    try {
+      for (let index = 0; index < next.length && !abort.signal.aborted; index++) {
+        let row = next[index]
+        if (typeof target === 'number' ? index !== target || row.status !== 'failed' : row.status !== target) continue
+        if (row.status === 'failed') row = next[index] = { ...row, autoRetries: 0, message: '' }
+        activeIndex = index
+        setCurrentRow(index)
+        while (!abort.signal.aborted) {
+          await waitForCooldown()
+          if (abort.signal.aborted) break
+          try {
+            const suggestion = await schedulePlace(row.link, reservations, abort.signal)
+            if (abort.signal.aborted) break
+            if (!suggestion || typeof suggestion.title !== 'string' || !suggestion.title.trim() ||
+              !Number.isInteger(suggestion.day) || !reservations.days[suggestion.day] ||
+              typeof suggestion.time !== 'string') throw new Error('INCOMPLETE_RESULT')
+            const day = reservations.days[suggestion.day]
+            const validTime = timePattern.test(suggestion.time) && !overlaps(day, suggestion.time)
+            next[index] = { ...row, status: 'ready', selected: validTime, suggestion: { ...suggestion, mapLink: row.link, time: validTime ? suggestion.time : '' }, message: validTime ? '' : '請手動選擇未衝突的時間。' }
+            if (validTime) day.stops.push({ id: crypto.randomUUID(), title: suggestion.title, time: suggestion.time, location: '', note: '' })
+            setRows([...next])
+            break
+          } catch (error) {
+            if (abort.signal.aborted) break
+            if (error instanceof AiRateLimitError) {
+              deadline.current = Date.now() + error.retryAfter * 1000
+              setCooldown(error.retryAfter)
+              if (!(row.autoRetries ?? 0)) {
+                row = next[index] = { ...row, autoRetries: 1, message: '已達用量上限，等待自動重試。' }
+                setRows([...next])
+                continue
+              }
+            }
+            next[index] = { ...row, status: 'failed', selected: false, message: error instanceof AiRateLimitError ? '已達用量上限，請稍後重試。' : '無法安排此地點，可重試。' }
+            setRows([...next])
+            break
+          }
         }
       }
+    } finally {
+      if (abort.signal.aborted && activeIndex !== null && next[activeIndex].status === 'pending') {
+        next[activeIndex] = { ...next[activeIndex], message: '已暫停，繼續後重試。' }
+      }
+      if (controller.current === abort) controller.current = null
+      busy.current = false
+      setWorking(false)
+      setCurrentRow(null)
       setRows([...next])
     }
-    controller.current = null
-    busy.current = false
-    setWorking(false)
-    setRows([...next])
   }
   function update(index: number, change: Partial<Row>) {
     setRows(previous => previous.map((row, position) => position === index ? { ...row, ...change } : row))
@@ -132,16 +160,19 @@ export default function BatchPlaceSchedule({ raw, trip, saving, apply, onCancel 
   }
   return <section className="ai-place-result" aria-label="批次安排預覽">
     {stale && <p role="alert">旅程已有變更，請重新建立預覽。</p>}
-    <button type="button" className="button" disabled={working || stale || !!cooldown || !rows.some(row => row.status === 'pending')} onClick={() => void process(false)}>逐筆安排</button>
-    <button type="button" className="map" disabled={working || stale || !!cooldown || !rows.some(row => row.status === 'failed')} onClick={() => void process(true)}>{cooldown ? `請於 ${cooldown} 秒後重試` : '重試失敗項目'}</button>
+    <button type="button" className="button" disabled={working || stale || !!cooldown || !rows.some(row => row.status === 'pending')} onClick={() => void process('pending')}>逐筆安排</button>
+    <button type="button" className="map" disabled={working || stale || !!cooldown || !rows.some(row => row.status === 'failed')} onClick={() => void process('failed')}>{cooldown ? `請於 ${cooldown} 秒後重試` : '重試失敗項目'}</button>
+    {working && currentRow !== null && <button type="button" className="map" onClick={() => controller.current?.abort()}>暫停安排</button>}
     <button type="button" className="map" disabled={working || saving} onClick={onCancel}>取消預覽</button>
+    {currentRow !== null && <p aria-live="polite">第 {currentRow + 1} / {rows.length} 筆{cooldown ? `，等待 ${cooldown} 秒` : '，安排中'}</p>}
     <ol>{rows.map((row, index) => <li key={index}>
       <p>{row.link}</p><p>{row.message || (row.status === 'pending' ? '等待安排' : row.status === 'ready' ? '已取得建議' : '')}</p>
+      {row.status === 'failed' && <button type="button" className="map" disabled={working || stale || !!cooldown} onClick={() => void process(index)}>重試此項目</button>}
       {row.suggestion && <div>
-        <label><input type="checkbox" checked={row.selected} onChange={event => update(index, { selected: event.target.checked })} />{row.suggestion.title}</label>
+        <label><input type="checkbox" disabled={working} checked={row.selected} onChange={event => update(index, { selected: event.target.checked })} />{row.suggestion.title}</label>
         <p>{row.suggestion.category || '其他'} · {row.suggestion.reason}</p>
-        <label>日期<select value={row.suggestion.day} onChange={event => update(index, { suggestion: { ...row.suggestion!, day: Number(event.target.value) } })}>{base.days.map((day, i) => <option key={day.id} value={i}>Day {i + 1}</option>)}</select></label>
-        <label>時間<input placeholder="HH:mm" value={row.suggestion.time} maxLength={5} onChange={event => update(index, { suggestion: { ...row.suggestion!, time: event.target.value } })}/></label>
+        <label>日期<select disabled={working} value={row.suggestion.day} onChange={event => update(index, { suggestion: { ...row.suggestion!, day: Number(event.target.value) } })}>{base.days.map((day, i) => <option key={day.id} value={i}>Day {i + 1}</option>)}</select></label>
+        <label>時間<input disabled={working} placeholder="HH:mm" value={row.suggestion.time} maxLength={5} onChange={event => update(index, { suggestion: { ...row.suggestion!, time: event.target.value } })}/></label>
       </div>}
     </li>)}</ol>
     {message && <p role="status">{message}</p>}

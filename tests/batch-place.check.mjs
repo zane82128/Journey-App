@@ -36,10 +36,11 @@ try {
  const calls=[]
  await page.route('**/schedule-place',route=>{
   const req=JSON.parse(route.request().postDataJSON().text)
-  calls.push(req.link)
   const index=links.indexOf(req.link)
   if(index<0) throw Error('unexpected link '+req.link)
-  if(index===1 && calls.filter(x=>x===req.link).length===1)
+  calls.push({link:req.link,at:Date.now()})
+  const count=calls.filter(x=>x.link===req.link).length
+  if((index===1 && count===1) || (index===2 && count<=2))
    return route.fulfill({status:429,headers:{'Retry-After':'1','Access-Control-Expose-Headers':'Retry-After'},json:{error:'PROVIDER_RATE_LIMITED'}})
   return route.fulfill({json:{day:0,before:0,time:slots[index],reason:'Test',title:titles[index],address:'Hanoi',category:'restaurant',mapLink:req.link}})
  })
@@ -52,39 +53,33 @@ try {
  await expect(batch.locator('li')).toHaveCount(6)
  await expect(batch.getByText('不支援或無效的 Google Maps 連結。')).toBeVisible()
  for(const link of links) await expect(batch.getByText(link,{exact:true})).toBeVisible()
- await batch.getByRole('button',{name:'逐筆安排'}).click()
- await expect(batch.getByText('已達用量上限，請稍後重試。')).toBeVisible()
- await expect(batch.getByRole('checkbox',{name:'A'})).toBeChecked()
  await batch.getByRole('button',{name:'取消預覽'}).click()
- await expect(batch).toHaveCount(0)
- await expect(input).toHaveValue(raw)
  assert.deepEqual(await read(),before)
 
- // A new preview starts independently; the first transient failure occurred above.
- // Force another failure for B to exercise retention within this preview.
- let failAgain=true
- await page.unroute('**/schedule-place')
- calls.length=0
- await page.route('**/schedule-place',route=>{
-  const req=JSON.parse(route.request().postDataJSON().text)
-  calls.push(req.link)
-  const index=links.indexOf(req.link)
-  if(index<0) throw Error('unexpected link '+req.link)
-  if(index===1 && failAgain){ failAgain=false; return route.fulfill({status:429,headers:{'Retry-After':'1','Access-Control-Expose-Headers':'Retry-After'},json:{error:'PROVIDER_RATE_LIMITED'}}) }
-  return route.fulfill({json:{day:0,before:0,time:slots[index],reason:'Test',title:titles[index],address:'Hanoi',category:'restaurant',mapLink:req.link}})
- })
  await dialog.getByRole('button',{name:'安排到行程'}).click()
  await batch.getByRole('button',{name:'逐筆安排'}).click()
- await expect(batch.getByText('已達用量上限，請稍後重試。')).toBeVisible()
+ await expect(batch.getByText(/第 2 \/ 6 筆，等待 1 秒/)).toBeVisible()
  await expect(batch.getByRole('checkbox',{name:'A'})).toBeChecked()
- const pending=batch.getByRole('button',{name:'逐筆安排'})
- await expect(pending).toBeEnabled({timeout:5000})
- await pending.click()
- await expect(batch.getByRole('checkbox',{name:'E'})).toBeChecked()
+ await expect(batch.getByRole('checkbox',{name:'B'})).toBeChecked({timeout:5000})
+ assert.deepEqual(calls.slice(0,3).map(x=>x.link),[links[0],links[1],links[1]])
+ assert.ok(calls[2].at-calls[1].at>=900)
+ await expect(batch.getByText(/第 3 \/ 6 筆，等待 1 秒/)).toBeVisible()
+ await batch.getByRole('button',{name:'暫停安排'}).click()
+ await expect(batch.getByRole('button',{name:'逐筆安排'})).toBeEnabled({timeout:5000})
+ const pausedCalls=calls.length
+ await page.waitForTimeout(1200)
+ assert.equal(calls.length,pausedCalls)
+ assert.deepEqual(await read(),before)
  await expect(batch.getByRole('checkbox',{name:'A'})).toBeChecked()
- await batch.getByRole('button',{name:'重試失敗項目'}).click()
  await expect(batch.getByRole('checkbox',{name:'B'})).toBeChecked()
- assert.deepEqual(calls,[links[0],links[1],links[2],links[3],links[4],links[1]])
+ await batch.getByRole('button',{name:'逐筆安排'}).click()
+ await expect(batch.getByRole('checkbox',{name:'E'})).toBeChecked({timeout:5000})
+ const failed=batch.locator('li').filter({hasText:links[2]})
+ await expect(failed.getByText('已達用量上限，請稍後重試。')).toBeVisible()
+ assert.ok(calls.find(x=>x.link===links[3]).at-calls.filter(x=>x.link===links[2])[1].at>=900)
+ await failed.getByRole('button',{name:'重試此項目'}).click()
+ await expect(batch.getByRole('checkbox',{name:'C'})).toBeChecked()
+ assert.deepEqual(calls.map(x=>x.link),[links[0],links[1],links[1],links[2],links[2],links[3],links[4],links[2]])
  const times=batch.getByLabel('時間',{exact:true})
  await times.nth(1).fill('09:30')
  await batch.getByRole('button',{name:'確認加入'}).click()
@@ -172,5 +167,37 @@ try {
   assert.deepEqual(await read(),noteBaseline)
   await batch.getByRole('button',{name:'取消預覽'}).click()
  }
+ // Unmounting or making the input stale during cooldown must abort the queue.
+ await page.unroute('**/schedule-place')
+ let abortedCalls=0
+ await page.route('**/schedule-place',route=>{
+  abortedCalls++
+  return route.fulfill({status:429,headers:{'Retry-After':'1','Access-Control-Expose-Headers':'Retry-After'},json:{error:'PROVIDER_RATE_LIMITED'}})
+ })
+ await input.fill(links[0]+' '+links[1])
+ await dialog.getByRole('button',{name:'安排到行程'}).click()
+ await batch.getByRole('button',{name:'逐筆安排'}).click()
+ await expect(batch.getByText(/第 1 \/ 2 筆，等待 1 秒/)).toBeVisible()
+ await input.fill(links[0])
+ await page.waitForTimeout(1200)
+ assert.equal(abortedCalls,1)
+ assert.deepEqual(await read(),noteBaseline)
+
+ await input.fill(links[0]+' '+links[1])
+ await dialog.getByRole('button',{name:'安排到行程'}).click()
+ await batch.getByRole('button',{name:'逐筆安排'}).click()
+ await expect(batch.getByText(/第 1 \/ 2 筆，等待 1 秒/)).toBeVisible()
+ await page.evaluate(async ({base,id})=>{
+  const {firestore,db}=await (await import(base+'src/services/sharedItinerary.ts')).connection
+  const {parseTrip}=await import(base+'src/features/trips/tripModels.ts')
+  const {updateTrip}=await import(base+'src/features/trips/trips.ts')
+  const data=(await firestore.getDocFromServer(firestore.doc(db,'trips',id))).data()
+  await updateTrip({...parseTrip(id,data),destination:'Changed during cooldown'})
+ },{base,id})
+ await expect(batch.getByRole('alert')).toContainText('旅程已有變更')
+ const staleBaseline=await read()
+ await page.waitForTimeout(1200)
+ assert.equal(abortedCalls,2)
+ assert.deepEqual(await read(),staleBaseline)
  console.log('PASS five links, comma and adjacent split, cancel, partial retry, conflict and atomic batch')
 }finally{await browser.close()}
