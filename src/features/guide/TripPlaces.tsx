@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUpRight, CalendarDays, ChevronRight, Image, MapPin, Plus, Sparkles, Trash2, X, Search, LayoutGrid, Map, Landmark, Utensils, BedDouble, Ellipsis } from 'lucide-react'
-import { aiImportEnabled, researchPlace } from '../../services/aiImport'
+import { ArrowUpRight, CalendarDays, ChevronRight, Image, MapPin, Plus, Trash2, X, Search, LayoutGrid, Map, Landmark, Utensils, BedDouble, Ellipsis } from 'lucide-react'
+import { aiImportEnabled, researchPlace, type PublicPlaceCandidate } from '../../services/aiImport'
 import { useSheetGesture } from '../../shared/gestures'
 import { closeDialog } from '../../shared/motion'
 import { MapLink } from '../../shared/components'
@@ -340,67 +340,83 @@ function GuideDetails({ place, category, days, showStop, editPlace, addRecommend
 }
 
 const researchErrors: Record<string, string> = {
-  NO_PLACE_SOURCE: '維基百科找不到能確認是同一個地點的資料，你可以手動補上。',
   SEARCH_UNAVAILABLE: '維基百科搜尋暫時無法使用，請稍後再試。',
   SITE_RATE_LIMITED: '已達網站每分鐘使用上限，請稍後再試。',
-  PROVIDER_RATE_LIMITED: 'Groq 目前達到用量上限，請稍後再試。',
   LOGIN_REQUIRED: '請重新登入 Google 後再試。',
+}
+
+function wikipediaSource(value: string) {
+  const safe = httpsLink(value)
+  if (!safe) return ''
+  const url = new URL(safe)
+  return /^[a-z]{2,3}\.wikipedia\.org$/.test(url.hostname) && url.pathname === '/'
+    && /^[1-9]\d{0,11}$/.test(url.searchParams.get('curid') || '') ? safe : ''
 }
 
 function PlaceResearch({ place, destination, change }: { place: TripPlace; destination: string; change: (place: TripPlace) => void }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
-  const [source, setSource] = useState('')
+  const [preview, setPreview] = useState<{ name: string; address: string; destination: string; candidates: PublicPlaceCandidate[] } | null>(null)
   const request = useRef<AbortController | null>(null)
-  useEffect(() => () => request.current?.abort(), [place])
+  useEffect(() => () => request.current?.abort(), [place, destination])
 
-  async function fill() {
+  async function find() {
     if (request.current || !place.name.trim()) return
     const controller = new AbortController()
     request.current = controller
     setBusy(true)
     setMessage('')
-    setSource('')
+    setPreview(null)
+    const snapshot = { name: place.name.trim(), address: place.address.trim(), destination: destination.trim() }
     try {
-      const findPhoto = !place.imageUrl.trim()
-      const result = await researchPlace(place.name.trim(), place.address.trim(), findPhoto, controller.signal)
+      const candidates = await researchPlace(snapshot.name, snapshot.address, snapshot.destination, !place.imageUrl.trim(), controller.signal)
       if (controller.signal.aborted) return
-      const sourceUrl = httpsLink(result.websiteUrl)
-      if (!sourceUrl || typeof result.description !== 'string' || !result.description.trim()) throw new Error('INCOMPLETE_RESULT')
-      const imageUrl = httpsLink(result.imageUrl)
-      const photoCreditUrl = httpsLink(result.photoCreditUrl)
-      const photo = findPhoto && imageUrl && photoCreditUrl && result.photoSource
-        ? { imageUrl, photoCreditUrl, photoSource: result.photoSource } : {}
-      const query = [place.name.trim(), place.address.trim() || destination.trim()].filter(Boolean).join(' ')
-      const search = new URL('https://www.google.com/maps/search/')
-      search.searchParams.set('api', '1')
-      search.searchParams.set('query', query)
-      const mapUrl = place.mapUrl.trim() ? place.mapUrl : mapsLink(search.href)
-      change({ ...place, ...photo, mapUrl, description: place.description?.trim() ? place.description : result.description,
-        websiteUrl: place.websiteUrl?.trim() ? place.websiteUrl : sourceUrl,
-        researchSourceUrl: place.description?.trim() ? place.researchSourceUrl ?? '' : sourceUrl })
-      setSource(sourceUrl)
-      setMessage([
-        findPhoto && !photo.imageUrl ? '已搜尋介紹與網址。這次沒有找到可使用的照片。' : '已補上空白欄位。',
-        !place.address.trim() ? '來源未提供已核實的地址。' : '',
-        !place.mapUrl.trim() && mapUrl ? 'Google Maps 連結為搜尋結果，請確認地點。' : '',
-        '確認資料後儲存。',
-      ].filter(Boolean).join(' '))
+      setPreview({ ...snapshot, candidates })
+      if (!candidates.length) setMessage('沒有找到可確認的公開來源，可手動補充。')
     } catch (error) {
       setMessage(controller.signal.aborted ? '地點資料已更新，請重新搜尋。'
-        : researchErrors[error instanceof Error ? error.message : ''] ?? 'AI 暫時無法補資料，請稍後再試。')
-    } finally {
-      request.current = null
-      setBusy(false)
-    }
+        : researchErrors[error instanceof Error ? error.message : ''] ?? '目前無法查找公開資料，請稍後再試。')
+    } finally { request.current = null; setBusy(false) }
   }
 
-  const filled = Boolean(place.description?.trim() && place.websiteUrl?.trim() && place.imageUrl.trim())
+  function choose(candidate: PublicPlaceCandidate) {
+    if (!preview || preview.name !== place.name.trim() || preview.address !== place.address.trim()
+      || preview.destination !== destination.trim()) { setMessage('地點資料已更新，請重新搜尋。'); return }
+    const sourceUrl = wikipediaSource(candidate.sourceUrl)
+    if (!sourceUrl || typeof candidate.excerpt !== 'string' || !candidate.excerpt.trim()) { setMessage('來源資料無效，請重新搜尋。'); return }
+    const imageUrl = httpsLink(candidate.imageUrl)
+    const creditUrl = httpsLink(candidate.photoCreditUrl)
+    const photo = candidate.match === 'same-place' && !place.imageUrl.trim() && !place.photoSource.trim() && !place.photoCreditUrl?.trim() && imageUrl && creditUrl
+      && new URL(imageUrl).hostname === 'upload.wikimedia.org'
+      && new URL(creditUrl).hostname === 'commons.wikimedia.org' && candidate.photoSource
+      ? { imageUrl, photoCreditUrl: creditUrl, photoSource: candidate.photoSource } : {}
+    const emptyDescription = !place.description?.trim() && (!place.researchSourceUrl?.trim() || place.researchSourceUrl === sourceUrl)
+    change({ ...place, ...photo,
+      description: emptyDescription ? candidate.excerpt.slice(0, 400) : place.description,
+      websiteUrl: place.websiteUrl?.trim() ? place.websiteUrl : sourceUrl,
+      researchSourceUrl: emptyDescription && !place.researchSourceUrl?.trim() ? sourceUrl : place.researchSourceUrl })
+    setPreview(null)
+    setMessage('已將選擇的來源填入空白欄位；地址與位置仍請自行確認。')
+  }
+
+  const outdated = !!preview && (preview.name !== place.name.trim() || preview.address !== place.address.trim() || preview.destination !== destination.trim())
   return <div className="wide">
-    <button type="button" className="map planner-secondary" disabled={busy || !place.name.trim() || filled} onClick={() => void fill()}>
-      <Sparkles size={16} />{busy ? '正在搜尋…' : 'AI 搜尋並補資料'}
+    <button type="button" className="map planner-secondary" disabled={busy || !place.name.trim()} onClick={() => void find()}>
+      <Search size={16} />{busy ? '正在搜尋…' : '搜尋公開資料'}
     </button>
-    {message && <p role="status">{message} {source && <a className="map" href={source} target="_blank" rel="noreferrer">查看維基百科來源 ↗</a>}</p>}
-    {!message && <p>{filled ? '介紹、網址和照片已填寫。' : '查找維基百科資料，補上空白的介紹、網址和可使用的照片。'}</p>}
+    {message && <p role="status">{message}</p>}
+    {preview && preview.candidates.length > 0 && <section aria-label="公開資料候選">
+      <p>{outdated ? '地點資料已更新，請重新搜尋。' : '請核對名稱與地點脈絡，再選擇來源；僅補入空白欄位。'}</p>
+      <ol>{preview.candidates.map((candidate, index) => <li key={candidate.sourceUrl + index}>
+        <strong>{candidate.title}</strong>
+        <p>{candidate.match === 'same-place' ? '名稱及所在地線索相符，仍請確認。' : '地點身分尚未確認，請核對所在地。'}</p>
+        <p>{candidate.excerpt}</p>
+        {wikipediaSource(candidate.sourceUrl) && <a href={wikipediaSource(candidate.sourceUrl)} target="_blank" rel="noreferrer">維基百科來源 ↗</a>}
+        {candidate.match === 'same-place' && candidate.photoSource && <p>照片：{candidate.photoSource}</p>}
+        <button type="button" className="map" disabled={outdated} onClick={() => choose(candidate)}>選擇此來源</button>
+      </li>)}</ol>
+      <button type="button" className="map" onClick={() => { setPreview(null); setMessage('') }}>取消搜尋結果</button>
+    </section>}
+    {!message && !preview && <p>查找維基百科來源供你核對；不會自動修改地點資料。</p>}
   </div>
 }

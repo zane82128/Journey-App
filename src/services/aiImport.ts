@@ -67,9 +67,15 @@ export async function optimizePlaceBatch(places: { index: number; title: string;
   return data.slots
 }
 
-export async function researchPlace(name: string, address: string, findPhoto: boolean, signal: AbortSignal) {
-  const response = await requestAI(endpoint && new URL('./research-place', endpoint).href, JSON.stringify({ name, address, findPhoto }), signal)
-  return response.json() as Promise<{ description: string; websiteUrl: string; imageUrl?: string; photoSource?: string; photoCreditUrl?: string }>
+export interface PublicPlaceCandidate {
+  title: string; excerpt: string; sourceUrl: string; sourceLabel: string; match: 'same-place' | 'review'
+  imageUrl?: string; photoSource?: string; photoCreditUrl?: string
+}
+export async function researchPlace(name: string, address: string, destination: string, findPhoto: boolean, signal: AbortSignal) {
+  const response = await requestAI(endpoint && new URL('./research-place', endpoint).href, JSON.stringify({ name, address, destination, findPhoto, lookupVersion: 2 }), signal)
+  const data = await response.json() as { candidates: PublicPlaceCandidate[] }
+  if (!Array.isArray(data.candidates) || data.candidates.length > 8) throw new Error('INCOMPLETE_RESULT')
+  return data.candidates
 }
 
 export interface GuideCandidate { name: string; address: string; findPhoto: boolean; photoArticle?: string; destination?: string; findDescription?: boolean; excludeNames?: string[]; kind?: 'region' | 'scheduled' | 'recommendation'; category?: 'restaurant' | 'attraction' }

@@ -52,6 +52,7 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
   let calls = 0
   let mapsCalls = 0
   let tavilyCalls = 0
+  let photoLicense = 'CC BY-SA 4.0'
   let forceVerificationLimit = false
   let forceVerificationTimeout = false
   let includeUsage = false
@@ -91,12 +92,27 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
       assert.equal(url.searchParams.get('titles'), 'File:Lake.jpg')
       return Response.json({ query: { pages: [{ imageinfo: [{
         thumburl: 'https://upload.wikimedia.org/lake.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:Lake.jpg',
-        extmetadata: { Artist: { value: '<a>Example Photographer</a>' }, LicenseShortName: { value: 'CC BY-SA 4.0' } },
+        extmetadata: { Artist: { value: '<a>Example Photographer</a>' }, LicenseShortName: { value: photoLicense } },
       }] }] } })
     }
     if (new URL(url).hostname.endsWith('.wikipedia.org')) {
       if (url.searchParams.get('pageids') === '42') return Response.json({ query: { pages: [{ pageimage: 'Lake.jpg' }] } })
       wikiQueries.add(url.searchParams.get('gsrsearch'))
+      if (url.searchParams.get('gsrsearch') === 'Address Fixture') return Response.json(url.hostname === 'en.wikipedia.org'
+        ? { query: { pages: [{ pageid: 44, title: 'Address Fixture', extract: 'Address Fixture is located at 12 Lake Street, Hanoi.', pageimage: 'Lake.jpg' }] } } : {})
+      if (url.searchParams.get('gsrsearch') === 'False Match') return Response.json({ query: { pages: [
+        { pageid: 45, title: 'False Match', extract: 'False Match is located in Paris. 12 Lake Street, Hanoi is discussed elsewhere.', pageimage: 'Lake.jpg' },
+      ] } })
+      if (url.searchParams.get('gsrsearch') === 'Conflict After') return Response.json({ query: { pages: [
+        { pageid: 47, title: 'Conflict After', extract: 'Conflict After is located at 12 Lake Street, Hanoi. It is in Paris.', pageimage: 'Lake.jpg' },
+      ] } })
+      if (url.searchParams.get('gsrsearch') === 'Conflicted') return Response.json({ query: { pages: [
+        { pageid: 46, title: 'Conflicted', extract: 'Conflicted was formerly located at 12 Lake Street, Hanoi and is now situated at 14 Other Street, Paris.', pageimage: 'Lake.jpg' },
+      ] } })
+      if (url.searchParams.get('gsrsearch') === 'Ambiguous') return Response.json({ query: { pages: [
+        { pageid: 71, title: 'Ambiguous (Hanoi)', extract: 'A place in Hanoi.', pageimage: 'Lake.jpg' },
+        { pageid: 72, title: 'Ambiguous (Paris)', extract: 'A place in Paris.', pageimage: 'Lake.jpg' },
+      ] } })
       if (url.searchParams.get('gsrsearch') === 'St Joseph Cathedral Hanoi') {
         return Response.json({ query: { pages: [{ pageid: 43, title: "St. Joseph's Cathedral, Hanoi", extract: 'A cathedral in Hanoi.' }] } })
       }
@@ -334,15 +350,59 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
   } finally {
     mockedClock.mock.restore()
   }
-  const research = () => send(signed, JSON.stringify({ name: 'Hoan Kiem Lake', address: 'Hanoi', findPhoto: true }), origin, 'research-place')
-  result = { source: 0, description: 'A lake in Hanoi.' }
-  assert.deepEqual(await (await research()).json(), {
-    description: 'A lake in Hanoi.', websiteUrl: 'https://en.wikipedia.org/?curid=42',
-    imageUrl: 'https://upload.wikimedia.org/lake.jpg', photoCreditUrl: 'https://commons.wikimedia.org/wiki/File:Lake.jpg',
-    photoSource: 'Example Photographer \u00b7 CC BY-SA 4.0',
+  const legacyResearch = input => send(signed, JSON.stringify(input), origin, 'research-place')
+  const research = input => legacyResearch({ ...input, lookupVersion: 2 })
+  const sourceKey = env.GROQ_API_KEY
+  delete env.GROQ_API_KEY
+  const sourceCalls = calls
+  const exactInput = { name: 'Address Fixture', address: '12 Lake Street, Hanoi', findPhoto: true }
+  const exactResponse = await research(exactInput)
+  assert.equal(exactResponse.status, 200)
+  const exact = (await exactResponse.json()).candidates
+  assert.equal(exact.length,1)
+  assert.equal(exact[0].match,'same-place')
+  assert.equal(exact[0].sourceUrl,'https://en.wikipedia.org/?curid=44')
+  assert.equal(exact[0].excerpt,'Address Fixture is located at 12 Lake Street, Hanoi.')
+  assert.equal(exact[0].sourceLabel,'維基百科')
+  assert.equal(exact[0].photoSource,'Example Photographer · CC BY-SA 4.0')
+  assert.equal(exact[0].photoCreditUrl,'https://commons.wikimedia.org/wiki/File:Lake.jpg')
+  assert.equal(exact[0].address,undefined)
+  assert.deepEqual(await (await legacyResearch(exactInput)).json(), {
+    description:'Address Fixture is located at 12 Lake Street, Hanoi.',
+    websiteUrl:'https://en.wikipedia.org/?curid=44',
+    imageUrl:'https://upload.wikimedia.org/lake.jpg',
+    photoCreditUrl:'https://commons.wikimedia.org/wiki/File:Lake.jpg',
+    photoSource:'Example Photographer · CC BY-SA 4.0',
   })
-  result = { source: -1, description: '' }
-  assert.equal((await (await research()).json()).error, 'NO_PLACE_SOURCE')
+  for (const input of [
+    {name:'Address Fixture',address:'Hanoi',findPhoto:true},
+    {name:'Address Fixture',address:'',destination:'Hanoi',findPhoto:true},
+    {name:'False Match',address:'12 Lake Street, Hanoi',findPhoto:true},
+    {name:'Conflicted',address:'12 Lake Street, Hanoi',findPhoto:true},
+    {name:'Conflict After',address:'12 Lake Street, Hanoi',findPhoto:true},
+    {name:'Hoan Kiem Lake',address:'',findPhoto:true},
+  ]) {
+    const uncertain=(await (await research(input)).json()).candidates
+    assert.ok(uncertain.length>0)
+    assert.ok(uncertain.every(item=>item.match==='review' && !item.imageUrl))
+    assert.equal((await legacyResearch(input)).status,422)
+  }
+  const ambiguous=(await (await research({name:'Ambiguous',address:'',findPhoto:true})).json()).candidates
+  assert.ok(ambiguous.length>=2)
+  assert.ok(ambiguous.every(item=>item.match==='review' && !item.imageUrl))
+  assert.ok(ambiguous.some(item=>item.excerpt.includes('Paris')))
+  assert.equal((await (await legacyResearch({name:'Ambiguous',address:'',findPhoto:true})).json()).error,'NO_PLACE_SOURCE')
+  assert.deepEqual((await (await research({name:'Missing venue',address:'',findPhoto:true})).json()).candidates,[])
+  assert.equal((await legacyResearch({name:'Missing venue',address:'',findPhoto:true})).status,422)
+  assert.equal((await legacyResearch({...exactInput,lookupVersion:3})).status,400)
+  photoLicense='All rights reserved'
+  const unlicensed=(await (await research(exactInput)).json()).candidates
+  assert.ok(unlicensed.every(item=>!item.imageUrl && !item.photoSource))
+  const legacyNoPhoto=await (await legacyResearch(exactInput)).json()
+  assert.equal(legacyNoPhoto.imageUrl,undefined)
+  photoLicense='CC BY-SA 4.0'
+  assert.equal(calls,sourceCalls)
+  env.GROQ_API_KEY=sourceKey
   const batchResearch = items => send(signed, JSON.stringify(items), origin, 'research-trip-places')
   const items = [{ name: 'Hoan Kiem Lake', address: 'Hanoi' }, { name: 'Airport', address: 'Hanoi' }]
   const cathedral = { name: '河內大教堂 St. Joseph’ s Cathedral', address: 'Hanoi' }

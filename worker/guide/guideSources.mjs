@@ -46,6 +46,33 @@ export async function guideResults({ name }, limit = 4) {
   return results.flatMap(result => result.status === 'fulfilled' ? result.value : [])
 }
 
+// Wikipedia candidates remain user-selectable; a photo requires name and locality evidence.
+export async function publicPlaceCandidates(input) {
+  const normalize = value => value.normalize('NFKD').toLocaleLowerCase().replace(/\p{M}/gu, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ')
+  const name = normalize(input.name)
+  const address = normalize(input.address || '')
+  const strongAddress = /\d/u.test(address) && address.length >= 10 && address.split(' ').length >= 3
+  const results = await guideResults(input, 4)
+  const seen = new Set()
+  const candidates = results.filter(item => {
+    if (seen.has(item.url)) return false
+    seen.add(item.url)
+    return true
+  }).slice(0, 8)
+  return Promise.all(candidates.map(async item => {
+    const title = normalize(item.title)
+    const excerpt = normalize(item.excerpt)
+    // A single unambiguous statement avoids treating a mentioned or former address as the venue's.
+    const statements = [name + ' is located at ' + address, name + ' is situated at ' + address,
+      name + ' address is ' + address]
+    const exact = !!name && title === name && strongAddress && statements.includes(excerpt)
+    const photo = exact && input.findPhoto ? await guidePhoto(item.image).catch(() => ({})) : {}
+    return { title: item.title, excerpt: item.excerpt.slice(0, 400), sourceUrl: item.url,
+      sourceLabel: '維基百科', match: exact ? 'same-place' : 'review', ...photo }
+  }))
+}
+
 export async function guideArticleImage(source) {
   const match = /^https:\/\/([a-z]{2,3})\.wikipedia\.org\/\?curid=([1-9]\d{0,11})$/.exec(source || '')
   if (!match) return undefined

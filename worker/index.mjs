@@ -1,7 +1,7 @@
 import { validOptimizedSlots, validReservationTimes } from './ai/optimizePlaces.mjs'
 import { parseMapLinks } from './ai/parsePlaces.mjs'
 import { drainTripViews, relayStore, syncTripView, viewStore } from './tripViewSync.mjs'
-import { guidePhoto, guideResults } from './guide/guideSources.mjs'
+import { publicPlaceCandidates, guideResults } from './guide/guideSources.mjs'
 import { requestGroq } from './ai/groq.mjs'
 import { itineraryInstructions, validTrip } from './ai/itineraryImport.mjs'
 import {
@@ -79,7 +79,7 @@ export default {
         return reply(503, { error: 'SYNC_PENDING' })
       }
     }
-    if ((!parsingPlaces && !env.GROQ_API_KEY) || !env.FIREBASE_PROJECT || !env.IMPORT_RATE) return reply(503, { error: 'UNAVAILABLE' })
+    if ((!parsingPlaces && !researching && !env.GROQ_API_KEY) || !env.FIREBASE_PROJECT || !env.IMPORT_RATE) return reply(503, { error: 'UNAVAILABLE' })
 
     let stage = 'firebase'
     const metrics = {
@@ -137,6 +137,21 @@ export default {
         metrics.siteLimit++
         headers.set('Retry-After', '60')
         return reply(429, { error: 'SITE_RATE_LIMITED' })
+      }
+
+      if (researching && guide) {
+        let version
+        try { version = JSON.parse(text).lookupVersion } catch { return reply(400, { error: 'INVALID_INPUT' }) }
+        if (version !== undefined && version !== 2) return reply(400, { error: 'INVALID_INPUT' })
+        stage = 'search'
+        const candidates = await publicPlaceCandidates(guide)
+        if (version === 2) return reply(200, { candidates })
+        const verified = candidates.filter(candidate => candidate.match === 'same-place')
+        if (verified.length !== 1) return reply(422, { error: 'NO_PLACE_SOURCE' })
+        const source = verified[0]
+        return reply(200, { description: source.excerpt, websiteUrl: source.sourceUrl,
+          ...(source.imageUrl && source.photoCreditUrl && source.photoSource
+            ? { imageUrl: source.imageUrl, photoCreditUrl: source.photoCreditUrl, photoSource: source.photoSource } : {}) })
       }
 
       if (resuming) {
@@ -290,14 +305,6 @@ export default {
         }))
         places.push(...extra)
         return reply(200, { places: await supplementBatch(places, batchResults, env, batchRequest.allowance, headers, uid).catch(() => places) })
-      }
-      if (guide) {
-        const source = Number.isInteger(plan?.source) ? results[plan.source] : null
-        if (!source || typeof plan.description !== 'string' || !plan.description.trim() || plan.description.length > 600) {
-          return reply(422, { error: 'NO_PLACE_SOURCE' })
-        }
-        const photo = guide.findPhoto ? await guidePhoto(source.image).catch(() => ({})) : {}
-        return reply(200, { description: plan.description.trim(), websiteUrl: source.url, ...photo })
       }
       if (input && place) {
         if (plan?.decision === 'outside') return reply(422, placementFailure('PLACE_OUTSIDE_TRIP', place, input.destination, plan.reason))
