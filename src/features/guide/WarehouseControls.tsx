@@ -1,0 +1,90 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { emptyPlace, mapsIdentity, type TripDay, type TripPlace } from '../trips/trips'
+
+export type WarehouseStatus = 'want' | 'scheduled' | 'visited'
+export function warehouseStatus(place: TripPlace, days: TripDay[]): WarehouseStatus {
+  return place.visited ? 'visited' : days.some(day => day.stops.some(stop => stop.placeId === place.id)) ? 'scheduled' : 'want'
+}
+export const statusLabels: Record<WarehouseStatus, string> = { want: '想去', scheduled: '已排入', visited: '已去過' }
+
+export function WarehouseQuickAdd({ places, add, duplicate }: { places: TripPlace[]; add: (place: TripPlace) => boolean; duplicate: (id: string) => void }) {
+  const [url, setUrl] = useState('')
+  const [name, setName] = useState('')
+  const [category, setCategory] = useState<TripPlace['category']>('other')
+  const [note, setNote] = useState('')
+  const [error, setError] = useState('')
+  const pending = useRef('')
+  const [waiting, setWaiting] = useState(false)
+  useEffect(() => {
+    if (!pending.current || !places.some(place => mapsIdentity(place.mapUrl) === pending.current)) return
+    pending.current = ''
+    setWaiting(false)
+    setUrl(''); setName(''); setCategory('other'); setNote(''); setError('')
+  }, [places])
+  useEffect(() => {
+    if (!waiting) return
+    const timer = window.setTimeout(() => {
+      pending.current = ''
+      setWaiting(false)
+      setError('新增尚未完成，請確認旅程狀態後重試。')
+    }, 2000)
+    return () => window.clearTimeout(timer)
+  }, [waiting])
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    const key = mapsIdentity(url)
+    if (pending.current) { setError('正在新增地點，請稍候。'); return }
+    if (!key) { setError('請貼上有效的 Google Maps 連結。'); return }
+    const existing = places.find(place => mapsIdentity(place.mapUrl) === key)
+    if (existing) { setError('這個連結已存在，已標示原地點。'); duplicate(existing.id); return }
+    pending.current = key
+    setWaiting(true)
+    if (!add({ ...emptyPlace(), mapUrl: url.trim(), name: name.trim(), category, warehouseNote: note.trim() })) {
+      pending.current = ''
+      setWaiting(false)
+      setError('無法新增，請確認最新旅程或地點數量。')
+      return
+    }
+    setError('')
+  }
+  return <form className="warehouse-quick form-grid" aria-label="新增想去地點" onSubmit={submit}>
+    <h3 className="wide">存一個想去的地方</h3>
+    <label className="wide">Google Maps 連結（必填）<input type="text" inputMode="url" value={url} onChange={event => { setUrl(event.target.value); setError('') }} aria-describedby="warehouse-link-help" /></label>
+    <p id="warehouse-link-help" className="wide" role={error ? 'alert' : undefined}>{error || '名稱可稍後補上。'}</p>
+    <label>名稱（選填）<input maxLength={120} value={name} onChange={event => setName(event.target.value)} /></label>
+    <label>分類<select value={category} onChange={event => setCategory(event.target.value as TripPlace['category'])}>
+      <option value="other">其他</option><option value="restaurant">餐廳</option><option value="attraction">景點</option><option value="lodging">住宿</option>
+    </select></label>
+    <label className="wide">備註（選填）<input maxLength={600} value={note} onChange={event => setNote(event.target.value)} /></label>
+    <p className="wide">持有旅程檢視連結的人可查看備註。</p>
+    <button className="button" type="submit" disabled={waiting}>{waiting ? '正在新增…' : '存入倉庫'}</button>
+  </form>
+}
+
+export function WarehouseExport({ itinerary, places, days, single }: { itinerary: string; places: TripPlace[]; days: TripDay[]; single?: TripPlace }) {
+  const [text, setText] = useState<string | null>(null)
+  const [message, setMessage] = useState('')
+  const list = single ? [single] : places
+  function open() {
+    const rows = list.map(place => [place.name.trim() || '未命名地點', place.mapUrl, place.category, place.warehouseNote || '', statusLabels[warehouseStatus(place, days)]].filter(Boolean).join(' · '))
+    setText([single ? '' : itinerary.trim(), '想去清單', ...rows, '', '請依餐別與動線安排，避開既有行程；保留原始地圖連結，並回傳完整行程與未排入地點。'].filter(Boolean).join('\n'))
+    setMessage('')
+  }
+  function download() {
+    if (text === null) return
+    const url = URL.createObjectURL(new Blob(['\uFEFF', text], { type: 'text/plain;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url; link.download = single ? '地點匯出.txt' : '旅程倉庫匯出.txt'; link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  return <div className="warehouse-export">
+    <button className="map" type="button" onClick={open}>{single ? '匯出這一張' : '整頁匯出'}</button>
+    {text !== null && <section className="panel" aria-label={single ? '單一地點匯出' : '整頁匯出預覽'}>
+      <label>匯出內容<textarea rows={10} value={text} onChange={event => setText(event.target.value)} /></label>
+      <div className="actions"><button className="map" type="button" onClick={download}>下載 .txt</button>
+        <button className="button" type="button" onClick={() => { void (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error('UNAVAILABLE'))).then(() => setMessage('已複製')).catch(() => setMessage('無法複製，請選取文字手動複製。')) }}>複製全部</button>
+        <button className="map" type="button" onClick={() => setText(null)}>關閉</button></div>
+      {message && <p role="status">{message}</p>}
+    </section>}
+  </div>
+}

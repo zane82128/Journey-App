@@ -5,6 +5,8 @@ import { useSheetGesture } from '../../shared/gestures'
 import { closeDialog } from '../../shared/motion'
 import { MapLink } from '../../shared/components'
 import TripGuideResearch from './TripGuideResearch'
+import TripToolbarMenu from '../trips/TripToolbarMenu'
+import { WarehouseExport, WarehouseQuickAdd, warehouseStatus, statusLabels, type WarehouseStatus } from './WarehouseControls'
 import './tripGuide.css'
 import { guideStatuses, httpsLink, mapsLink, maxTripPlaces, orderedStops, placeCategories, type TripDay, type TripPlace } from '../trips/trips'
 
@@ -57,10 +59,10 @@ function Photo({ src, place }: { src: string; place: TripPlace }) {
   </figure>
 }
 
-export function PlacesPanel({ places, selected, select, days, showStop, editing, destination = '', editRequest = 0, focusRequest = 0, active = true }: {
-  places: TripPlace[]; active?: boolean; editRequest?: number; focusRequest?: number; selected: string; select: (id: string) => void; destination?: string
+export function PlacesPanel({ places, selected, select, days, showStop, editing, itinerary, destination = '', editRequest = 0, focusRequest = 0, active = true }: {
+  itinerary: string; places: TripPlace[]; active?: boolean; editRequest?: number; focusRequest?: number; selected: string; select: (id: string) => void; destination?: string
   days: TripDay[]; showStop: (dayId: string, stopId?: string) => void
-  editing?: { add: () => void; change: (place: TripPlace) => void; remove: (place: TripPlace) => void; count: (id: string) => number
+  editing?: { add: () => void; quickAdd: (place: TripPlace) => boolean; rename: (place: TripPlace, name: string) => void; undoDelete: () => boolean; canUndoDelete: boolean; change: (place: TripPlace) => void; remove: (place: TripPlace) => void; count: (id: string) => number
     draft?: TripPlace; draftError?: string; changeDraft: (place: TripPlace) => void; cancelDraft: () => void; saveDraft: () => void
     linkPlace: (placeId: string, dayId: string, stopId: string) => void
     applyGuide: (days: TripDay[], places: TripPlace[], inputKey: string) => boolean; addRecommendation: (place: TripPlace, dayId: string, time?: string) => void }
@@ -71,6 +73,9 @@ export function PlacesPanel({ places, selected, select, days, showStop, editing,
   const [editorOpen, setEditorOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<GuideFilter>('all')
+  const [statusFilter, setStatusFilter] = useState<WarehouseStatus | 'all'>('all')
+  const [highlight, setHighlight] = useState('')
+  const [undoMessage, setUndoMessage] = useState('')
   useEffect(()=>{
     if(!focusRequest)return
     setFilter('all');setQuery('')
@@ -87,20 +92,29 @@ export function PlacesPanel({ places, selected, select, days, showStop, editing,
     return ()=>cancelAnimationFrame(frame)
   },[editRequest])
   const addButton = editing && <button type="button" className="button" onClick={editing.add} disabled={!!draft || places.length >= maxTripPlaces}><Plus size={18} />新增地點</button>
-  const heading = <h2 id="trip-guide-heading">旅程資料</h2>
+  const heading = <h2 id="trip-guide-heading">想去倉庫</h2>
   return <section className="panel trip-places" aria-labelledby="trip-guide-heading">
     {editing ? <TripGuideResearch heading={heading} addButton={addButton} days={days} places={places} destination={destination} apply={editing.applyGuide} /> : <div className="trip-places-heading">{heading}</div>}
+    {editing && <WarehouseQuickAdd places={places} add={editing.quickAdd} duplicate={id => {
+      setFilter('all'); setStatusFilter('all'); setQuery(''); setHighlight(id); select(id)
+      requestAnimationFrame(() => { const card = document.getElementById(`trip-guide-place-${id}`); card?.focus(); card?.scrollIntoView({ block: 'center' }) })
+    }} />}
+    <WarehouseExport itinerary={itinerary} places={places} days={days} />
+    {editing?.canUndoDelete && <div role="status">已刪除地點。<button className="map" type="button" onClick={() => setUndoMessage(editing.undoDelete() ? '已復原地點。' : '資料已有變更，無法安全復原。')}>復原</button></div>}
+    {undoMessage && <p role="status">{undoMessage}</p>}
+    <div className="guide-filters" role="group" aria-label="依狀態篩選">{([['all','全部'],['want','想去'],['scheduled','已排入'],['visited','已去過']] as const).map(([value,label]) =>
+      <button key={value} type="button" aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)}>{label}</button>)}</div>
     <label className="guide-search"><Search size={20} aria-hidden="true"/><input type="search" aria-label="搜尋地點" placeholder="搜尋地點、地區或地址" value={query} onChange={event=>setQuery(event.target.value)}/>{query && <button type="button" aria-label="清除搜尋" onClick={()=>setQuery('')}><X size={18}/></button>}</label>
     <div className="guide-filters" role="group" aria-label="地點分類">{guideFilters.map(({key,label,icon:Icon})=><button key={key} type="button" aria-pressed={filter===key} onClick={()=>setFilter(key)}><Icon size={17} aria-hidden="true"/>{label}</button>)}</div>
     {!places.length && <div><p>{editing ? '新增景點或餐廳，或從每日行程連結已有的項目。' : '這趟旅程還沒有景點或餐廳介紹。'}</p>
       {editing && !draft && <button type="button" className="button" onClick={editing.add}><Plus size={18} aria-hidden="true"/>新增第一個地點</button>}
     </div>}
-    {places.length > 0 && <GuideSections places={places} filter={filter} query={query} days={days} showStop={showStop} active={active}
+    {places.length > 0 && <GuideSections places={places} filter={filter} statusFilter={statusFilter} highlight={highlight} itinerary={itinerary} query={query} days={days} showStop={showStop} active={active}
       editPlace={editing ? id => {
         select(id)
         setEditorOpen(true)
         window.requestAnimationFrame(() => document.getElementById('guide-place-editor')?.scrollIntoView({ block: 'start' }))
-      } : undefined} addRecommendation={editing?.addRecommendation} linkPlace={editing?.linkPlace} />}
+      } : undefined} renamePlace={editing?.rename} changePlace={editing?.change} removePlace={editing?.remove} addRecommendation={editing?.addRecommendation} linkPlace={editing?.linkPlace} />}
     {editing && changePlace && place && (draft || editorOpen) && <div id="guide-place-editor" className="trip-place-detail">
       <div className="guide-editor-header"><h3>{draft ? '新增地點' : '編輯地點'}</h3><button type="button" className="icon-button" aria-label={draft ? '取消新增地點' : '收合編輯地點'} onClick={draft ? editing.cancelDraft : () => setEditorOpen(false)}><X size={20}/></button></div>
       <PlacePhoto place={place} />
@@ -115,6 +129,7 @@ export function PlacesPanel({ places, selected, select, days, showStop, editing,
           onChange={e => changePlace({ ...place, description: e.target.value })} /></label>
         <label className="wide">相關網址<input type="url" maxLength={2048} value={place.websiteUrl ?? ''}
           onChange={e => changePlace({ ...place, websiteUrl: e.target.value })} /></label>
+        <label className="wide">倉庫備註<input maxLength={600} value={place.warehouseNote ?? ''} onChange={e => changePlace({ ...place, warehouseNote: e.target.value })} /></label>
         <label className="wide">地址<input maxLength={160} value={place.address} onChange={e => changePlace({ ...place, address: e.target.value })} /></label>
         <label className="wide">Google Maps 連結<input type="url" maxLength={2048} value={place.mapUrl} onChange={e => changePlace({ ...place, mapUrl: e.target.value })} /></label>
         <label className="wide">圖片網址<input type="url" maxLength={2048} value={place.imageUrl} onChange={e => changePlace({ ...place, imageUrl: e.target.value, guidePhotoStatus: e.target.value.trim() ? 'confirmed' : 'pending', photoCreditUrl: '', photoSource: place.photoCreditUrl ? '' : place.photoSource })} /></label>
@@ -149,6 +164,11 @@ function searchable(value: string) {
 
 interface GuideActions {
   active?: boolean
+  itinerary: string
+  highlight?: string
+  renamePlace?: (place: TripPlace, name: string) => void
+  changePlace?: (place: TripPlace) => void
+  removePlace?: (place: TripPlace) => void
   days: TripDay[]
   showStop: (dayId: string, stopId?: string) => void
   editPlace?: (id: string) => void
@@ -156,12 +176,13 @@ interface GuideActions {
   linkPlace?: (placeId: string, dayId: string, stopId: string) => void
 }
 
-function GuideSections({ places, filter, query, ...actions }: GuideActions & { places: TripPlace[]; filter: GuideFilter; query: string }) {
+function GuideSections({ places, filter, statusFilter, query, ...actions }: GuideActions & { places: TripPlace[]; filter: GuideFilter; statusFilter: WarehouseStatus | 'all'; query: string }) {
   const terms = searchable(query).split(/\s+/).filter(Boolean)
   const visible = places.filter(place => {
     if (place.guidePendingSuggestion && place.guideStatus === 'confirmed') return false
     if (filter !== 'all' && guideGroup(place) !== filter) return false
-    const text = searchable([place.name,place.address,place.guideArea,place.description].filter(Boolean).join(' '))
+    if (statusFilter !== 'all' && warehouseStatus(place, actions.days) !== statusFilter) return false
+    const text = searchable([place.name,place.address,place.guideArea,place.description,place.warehouseNote].filter(Boolean).join(' '))
     return terms.every(term=>text.includes(term))
   })
   if (!visible.length) return <p className="guide-empty" role="status">找不到符合的地點。</p>
@@ -176,18 +197,33 @@ function GuideSections({ places, filter, query, ...actions }: GuideActions & { p
 function GuideCard({ place, ...actions }: GuideActions & { place: TripPlace }) {
   const [open, setOpen] = useState(false)
   const [linking, setLinking] = useState(false)
+  const [renaming, setRenaming] = useState(false)
+  const [rename, setRename] = useState('')
+  const cancelled = useRef(false)
   useEffect(() => { if (actions.active === false) setLinking(false) }, [actions.active])
   const trigger = useRef<HTMLButtonElement>(null)
   const photoOrigin = useRef<DOMRect | null>(null)
   const category = place.guideKind === 'region' ? '旅遊地區'
     : place.guideKind === 'recommendation' ? (place.guidePendingSuggestion ? '待選店家' : '附近推薦')
       : placeCategories[place.category]
-  return <article id={`trip-guide-place-${place.id}`} className="trip-guide-card" tabIndex={-1}>
+  return <article id={`trip-guide-place-${place.id}`} className="trip-guide-card" data-duplicate={actions.highlight === place.id || undefined} tabIndex={-1}>
     <GuideCardPhoto place={place} />
     <div className="trip-guide-copy">
       {place.guideKind === 'recommendation' && <span className="guide-card-recommendation">{category}</span>}
-      <h3>{place.name || '未命名地點'}</h3>
-
+      <h3>{renaming ? <input autoFocus aria-label="重新命名地點" maxLength={120} value={rename}
+        onChange={event => setRename(event.target.value)}
+        onBlur={() => { if (!cancelled.current) actions.renamePlace?.(place, rename.trim()); cancelled.current = false; setRenaming(false) }}
+        onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() }
+          else if (event.key === 'Escape') { event.preventDefault(); cancelled.current = true; event.currentTarget.blur() } }} />
+        : actions.changePlace ? <button type="button" className="warehouse-name" title="點擊重新命名" onClick={() => { setRename(place.name); setRenaming(true) }}>{place.name || '未命名地點'}</button> : place.name || '未命名地點'}</h3>
+      <p>{statusLabels[warehouseStatus(place, actions.days)]}{place.warehouseNote && ` · ${place.warehouseNote}`}</p>
+      {actions.changePlace && <TripToolbarMenu label={`地點操作：${place.name || '未命名地點'}`} icon={<Ellipsis size={20} />}>
+        <button type="button" onClick={event => { event.currentTarget.closest('details')!.open=false; actions.editPlace?.(place.id) }}>編輯</button>
+        {actions.addRecommendation && <button type="button" onClick={event => { event.currentTarget.closest('details')!.open=false; setLinking(true) }}>加入行程</button>}
+        <WarehouseExport itinerary={actions.itinerary} places={[place]} days={actions.days} single={place} />
+        <button type="button" onClick={event => { event.currentTarget.closest('details')!.open=false; actions.changePlace?.({ ...place, visited: !place.visited }) }}>{place.visited ? '標記想去' : '標記已去過'}</button>
+        <button type="button" onClick={event => { event.currentTarget.closest('details')!.open=false; actions.removePlace?.(place) }}>刪除</button>
+      </TripToolbarMenu>}
     </div>
     <button ref={trigger} type="button" className="trip-guide-open" aria-haspopup="dialog"
       aria-label={`查看詳細資料：${place.name || '未命名地點'}`} onClick={() => { photoOrigin.current = trigger.current?.closest('.trip-guide-card')?.querySelector('img')?.getBoundingClientRect() ?? null; setOpen(true) }}>
@@ -210,6 +246,7 @@ function GuideCard({ place, ...actions }: GuideActions & { place: TripPlace }) {
 function PlaceLinkChooser({ days, onLink, onCreate }: { days: TripDay[]; onLink: (dayId: string, stopId: string) => void; onCreate?: (dayId: string, time: string) => void }) {
   const [dayId, setDayId] = useState('')
   const [time, setTime] = useState('')
+  const [fuzzy, setFuzzy] = useState('')
   const [selection, setSelection] = useState('')
   const options = days.flatMap((day, index) => orderedStops({ ...day, stopOrder: 'time' }).filter(stop => !stop.placeId)
     .map(stop => ({ dayId: day.id, stopId: stop.id, label: `Day ${index + 1} · ${stop.time || '未定'} · ${stop.title}` })))
@@ -225,8 +262,9 @@ function PlaceLinkChooser({ days, onLink, onCreate }: { days: TripDay[]; onLink:
     }}>連結</button></>}
     {onCreate && <><label>選擇日期<select value={dayId} onChange={event => setDayId(event.target.value)}>
       <option value="">請選擇日期</option>{days.map((day,index)=><option key={day.id} value={day.id} disabled={day.stops.length >= 40}>Day {index+1}</option>)}
-    </select></label><label>開始時間（選填）<input placeholder="HH:mm" maxLength={5} value={time} onChange={event=>setTime(event.target.value)}/></label>
-    <button type="button" className="button" disabled={!dayId || (!!time && !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(time))} onClick={()=>onCreate(dayId,time)}>新建行程項目</button></>}
+    </select></label><label>模糊時間<select value={fuzzy} onChange={event=>setFuzzy(event.target.value)}><option value="">未定</option>{['上午','中午','下午','傍晚','晚上'].map(value=><option key={value} value={value}>{value}</option>)}</select></label>
+    <label>開始時間（選填）<input placeholder="HH:mm" maxLength={5} value={time} onChange={event=>setTime(event.target.value)}/></label>
+    <button type="button" className="button" disabled={!dayId || (!!time && !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(time))} onClick={()=>onCreate(dayId,time || fuzzy)}>新建行程項目</button></>}
   </div>
 }
 

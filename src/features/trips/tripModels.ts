@@ -45,6 +45,7 @@ export interface TripPlace {
   address: string; mapUrl: string; imageUrl: string; photoSource: string
   description?: string; websiteUrl?: string; photoCreditUrl?: string; researchSourceUrl?: string
   guideKind?: GuideKind; guideStatus?: GuideStatus; guidePhotoStatus?: GuideStatus; guideKey?: string; guideDayIds?: string[]; guideArea?: string
+  warehouseNote?: string; visited?: boolean
   guideEvidence?: string
   guideTarget?: string; guidePendingSuggestion?: boolean
 }
@@ -68,6 +69,29 @@ export function mapsLink(value: string | undefined) {
   if (url.port) return ''
   if (url.hostname === 'maps.app.goo.gl' && /^\/[A-Za-z0-9]{5,40}\/?$/.test(url.pathname)) return safe
   return url.hostname === 'www.google.com' && /^\/maps(?:\/|$)/.test(url.pathname) ? safe : ''
+}
+
+export function validWarehousePlace(place: TripPlace) {
+  return !!place.name.trim() || !!mapsLink(place.mapUrl.trim())
+}
+
+export function canRestoreWarehousePlace(place: TripPlace, places: TripPlace[]) {
+  const identity = mapsIdentity(place.mapUrl)
+  return places.length < maxTripPlaces && !places.some(existing =>
+    existing.id === place.id || (!!identity && mapsIdentity(existing.mapUrl) === identity))
+}
+
+export function mapsIdentity(value: string) {
+  const safe = mapsLink(value)
+  if (!safe) return ''
+  const url = new URL(safe)
+  url.hash = ''
+  url.pathname = url.pathname.replace(/\/+$/, '') || '/'
+  for (const key of [...url.searchParams.keys()]) {
+    if (url.hostname === 'maps.app.goo.gl' || /^(utm_.+|g_st|entry|g_ep|sa)$/i.test(key)) url.searchParams.delete(key)
+  }
+  url.searchParams.sort()
+  return url.href
 }
 
 export function placeLocation(stop: Pick<TripStop, 'location' | 'mapUrl'>, place?: TripPlace) {
