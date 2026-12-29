@@ -60,6 +60,13 @@ export async function parsePlaceLinks(links: string[], signal: AbortSignal): Pro
   return data.places
 }
 
+export async function optimizePlaceBatch(places: { index: number; title: string; address: string }[], days: { times: string[] }[], signal: AbortSignal) {
+  const response = await requestAI(endpoint && new URL('./optimize-places', endpoint).href, JSON.stringify({ places, days }), signal)
+  const data = await response.json() as { slots: { index: number; day: number; time: string }[] }
+  if (!Array.isArray(data.slots) || data.slots.length !== places.length) throw new Error('INCOMPLETE_RESULT')
+  return data.slots
+}
+
 export async function researchPlace(name: string, address: string, findPhoto: boolean, signal: AbortSignal) {
   const response = await requestAI(endpoint && new URL('./research-place', endpoint).href, JSON.stringify({ name, address, findPhoto }), signal)
   return response.json() as Promise<{ description: string; websiteUrl: string; imageUrl?: string; photoSource?: string; photoCreditUrl?: string }>

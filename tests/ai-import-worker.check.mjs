@@ -59,6 +59,8 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
   context.mock.method(console, 'info', (label, payload) => {
     if (label === 'guide_metrics') guideMetrics.push(JSON.parse(payload))
   })
+  let optimizationStatus = 200
+  let optimizationSlots = []
   let scheduleTimeout = false
   let scheduleRetryAfter = ''
   const wikiQueries = new Set()
@@ -125,6 +127,11 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
       return Response.json({ choices: [{ finish_reason: 'stop', message: { content: 'Location research https://example.com/restaurant https://example.com/taipei' } }] })
     } else if (payload.response_format.type === 'json_object') {
       const content = JSON.parse(payload.messages[1].content)
+      if (Array.isArray(content.places) && Array.isArray(content.days) && content.days[0]?.times) {
+        assert.equal(payload.tools,undefined)
+        if (optimizationStatus === 429) return new Response(null,{status:429,headers:{'Retry-After':'1'}})
+        return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({slots:optimizationSlots})}}]})
+      }
       if (Array.isArray(content)) {
         if (content[0]?.index !== undefined) {
           if (content.length === 2) {
@@ -210,6 +217,29 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
   mapsLocation='https://www.google.com/maps/place/16+B%C3%A1nh+Cu%E1%BB%91n+B%C3%A0+Xu%C3%A2n,+D%E1%BB%91c+P.+Ho%C3%A8+Nhai,+Ba+%C4%90%C3%ACnh,+H%C3%A0+N%E1%BB%99i/data=!4m2'
   env.GROQ_API_KEY=savedKey
   mapsCalls=0
+  const optimizeInput={places:Array.from({length:5},(_,index)=>({index,title:'Place '+index,address:'Hanoi'})),days:[{times:['08:00–09:00','12:00–13:00']}]}
+  optimizationSlots=['09:00','10:00','13:00','14:00','15:00'].map((time,index)=>({index,day:0,time}))
+  assert.equal((await send('bad',JSON.stringify(optimizeInput),origin,'optimize-places')).status,401)
+  const optimized=await send(signed,JSON.stringify(optimizeInput),origin,'optimize-places')
+  assert.equal(optimized.status,200)
+  assert.deepEqual((await optimized.json()).slots,optimizationSlots)
+  assert.equal(calls,1)
+  optimizationStatus=429
+  const limitedOptimization=await send(signed,JSON.stringify(optimizeInput),origin,'optimize-places')
+  assert.equal(limitedOptimization.status,429)
+  assert.equal(limitedOptimization.headers.get('Retry-After'),'1')
+  assert.equal(calls,2)
+  optimizationStatus=200
+  optimizationSlots[0].time='12:30'
+  assert.equal((await send(signed,JSON.stringify(optimizeInput),origin,'optimize-places')).status,422)
+  optimizationSlots[0].time='23:30'
+  assert.equal((await send(signed,JSON.stringify(optimizeInput),origin,'optimize-places')).status,422)
+  assert.equal(calls,4)
+  for (const times of [['12:00 午餐'],['09:00','09:00'],['9:00'],['09:00-10:00'],Array.from({length:101},(_,i)=>String(Math.floor(i/60)).padStart(2,'0')+':'+String(i%60).padStart(2,'0'))]) {
+    assert.equal((await send(signed,JSON.stringify({...optimizeInput,days:[{times}]}),origin,'optimize-places')).status,400)
+    assert.equal(calls,4)
+  }
+  calls=0
   assert.equal((await send(signed, '', 'https://unrelated.example')).status, 403)
   const tampered = signed.slice(0, signed.lastIndexOf('.') + 1) + Buffer.alloc(256).toString('base64url')
   assert.equal((await send(tampered)).status, 401)
