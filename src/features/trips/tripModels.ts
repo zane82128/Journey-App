@@ -98,8 +98,9 @@ export function parseStopTime(value: string) {
 
 export function orderedStops(day: TripDay) {
   if (day.stopOrder === 'manual') return day.stops
-  return day.stops.map(stop => ({ stop, start: parseStopTime(stop.time)?.start ?? '99:99' }))
-    .sort((a, b) => a.start.localeCompare(b.start)).map(({ stop }) => stop)
+  const anchors: Record<string, string> = { 上午: '09:00', 中午: '12:00', 下午: '15:00', 傍晚: '18:00', 晚上: '20:00' }
+  return day.stops.map((stop, index) => ({ stop, index, start: parseStopTime(stop.time)?.start ?? anchors[stop.time.trim()] ?? '99:99' }))
+    .sort((a, b) => a.start.localeCompare(b.start) || a.index - b.index).map(({ stop }) => stop)
 }
 export interface Trip {
   id: string; owner: string; title: string; destination: string; startDate: string; endDate?: string; coverUrl?: string; coverImage?: string
