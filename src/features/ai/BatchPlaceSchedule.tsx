@@ -4,7 +4,7 @@ import { stopCategories, type StopCategory } from '../../shared/stopCategories'
 import { splitScheduleNotes } from '../../shared/splitSchedule'
 import { mapsLink, parseStopTime, type Trip } from '../trips/trips'
 
-type Row = { link: string; status: 'pending' | 'ready' | 'failed' | 'invalid'; selected: boolean; suggestion?: PlaceSuggestion; message?: string; editedTime?: boolean; pin?: [number, number] | null }
+type Row = { link: string; status: 'pending' | 'ready' | 'failed' | 'invalid'; selected: boolean; suggestion?: PlaceSuggestion; message?: string; editedTime?: boolean; editedCategory?: boolean; pin?: [number, number] | null }
 const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/
 function splitLinks(input: string) {
   return input.replace(/[,，](?=\s*https?:\/\/)/giu, '\n').split(/(?=https?:\/\/)|\s+/iu).map(item => item.trim()).filter(Boolean)
@@ -215,7 +215,7 @@ export default function BatchPlaceSchedule({ raw, trip, saving, apply, onCancel 
         return
       }
       day.stops.push({ id: crypto.randomUUID(), title: item.title, time: item.time, location: '', note: '' })
-      items.push({ ...item, mapLink: row.link })
+      items.push({ ...item, mapLink: row.link, categoryEdited: row.editedCategory === true })
     }
     busy.current = true
     setWorking(true)
@@ -247,7 +247,7 @@ export default function BatchPlaceSchedule({ raw, trip, saving, apply, onCancel 
           {row.pin && <p>連結中的地點座標：{row.pin.join(', ')}</p>}
           <label>地點名稱<input disabled={working} maxLength={120} value={row.suggestion.title} onChange={event => update(index, { suggestion: { ...row.suggestion!, title: event.target.value } })}/></label>
           <label>地址<input disabled={working} maxLength={160} value={row.suggestion.address} onChange={event => update(index, { suggestion: { ...row.suggestion!, address: event.target.value } })}/></label>
-          <label>類別<select disabled={working} value={row.suggestion.category || 'other'} onChange={event => update(index, { suggestion: { ...row.suggestion!, category: event.target.value as StopCategory } })}>{Object.entries(stopCategories).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          <label>類別<select disabled={working} value={row.suggestion.category || 'other'} onChange={event => update(index, { editedCategory: true, suggestion: { ...row.suggestion!, category: event.target.value as StopCategory } })}>{Object.entries(stopCategories).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         </>
         <label>日期<select disabled={working} value={row.suggestion.day} onChange={event => update(index, { editedTime: true, suggestion: { ...row.suggestion!, day: Number(event.target.value) } })}>{base.days.map((day, i) => <option key={day.id} value={i}>Day {i + 1}</option>)}</select></label>
         <label>時間<input disabled={working} placeholder="HH:mm" value={row.suggestion.time} maxLength={5} onChange={event => update(index, { editedTime: true, suggestion: { ...row.suggestion!, time: event.target.value } })}/></label>

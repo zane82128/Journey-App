@@ -30,7 +30,7 @@ export async function importNotes(text: string, signal: AbortSignal, onQuota: (q
 }
 
 export interface PlaceSuggestion {
-  day: number; before: number; time: string; reason: string; title: string; address: string; mapLink: string; category?: StopCategory
+  day: number; before: number; time: string; reason: string; title: string; address: string; mapLink: string; category?: StopCategory; categoryEdited?: boolean
 }
 
 export async function schedulePlace(link: string, trip: Trip, signal: AbortSignal): Promise<PlaceSuggestion> {
@@ -70,9 +70,10 @@ export async function optimizePlaceBatch(places: { index: number; title: string;
 export interface PublicPlaceCandidate {
   title: string; excerpt: string; sourceUrl: string; sourceLabel: string; match: 'same-place' | 'review'
   imageUrl?: string; photoSource?: string; photoCreditUrl?: string
+  confirmPhoto?: { imageUrl: string; photoSource: string; photoCreditUrl: string }
 }
-export async function researchPlace(name: string, address: string, destination: string, findPhoto: boolean, signal: AbortSignal) {
-  const response = await requestAI(endpoint && new URL('./research-place', endpoint).href, JSON.stringify({ name, address, destination, findPhoto, lookupVersion: 2 }), signal)
+export async function researchPlace(name: string, address: string, destination: string, mapUrl: string, findPhoto: boolean, signal: AbortSignal) {
+  const response = await requestAI(endpoint && new URL('./research-place', endpoint).href, JSON.stringify({ name, address, destination, mapUrl, findPhoto, lookupVersion: 2 }), signal)
   const data = await response.json() as { candidates: PublicPlaceCandidate[] }
   if (!Array.isArray(data.candidates) || data.candidates.length > 8) throw new Error('INCOMPLETE_RESULT')
   return data.candidates

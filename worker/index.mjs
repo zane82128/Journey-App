@@ -140,11 +140,11 @@ export default {
       }
 
       if (researching && guide) {
-        let version
-        try { version = JSON.parse(text).lookupVersion } catch { return reply(400, { error: 'INVALID_INPUT' }) }
+        let version, mapUrl
+        try { const payload = JSON.parse(text); version = payload.lookupVersion; mapUrl = typeof payload.mapUrl === 'string' && payload.mapUrl.length <= 2048 ? payload.mapUrl : '' } catch { return reply(400, { error: 'INVALID_INPUT' }) }
         if (version !== undefined && version !== 2) return reply(400, { error: 'INVALID_INPUT' })
         stage = 'search'
-        const candidates = await publicPlaceCandidates(guide)
+        const candidates = await publicPlaceCandidates({ ...guide, mapUrl })
         if (version === 2) return reply(200, { candidates })
         const verified = candidates.filter(candidate => candidate.match === 'same-place')
         if (verified.length !== 1) return reply(422, { error: 'NO_PLACE_SOURCE' })

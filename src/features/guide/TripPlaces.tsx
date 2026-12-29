@@ -356,7 +356,8 @@ function wikipediaSource(value: string) {
 function PlaceResearch({ place, destination, change }: { place: TripPlace; destination: string; change: (place: TripPlace) => void }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
-  const [preview, setPreview] = useState<{ name: string; address: string; destination: string; candidates: PublicPlaceCandidate[] } | null>(null)
+  const [preview, setPreview] = useState<{ name: string; address: string; destination: string; mapUrl: string; candidates: PublicPlaceCandidate[] } | null>(null)
+  const [confirmedPhoto, setConfirmedPhoto] = useState('')
   const request = useRef<AbortController | null>(null)
   useEffect(() => () => request.current?.abort(), [place, destination])
 
@@ -367,9 +368,10 @@ function PlaceResearch({ place, destination, change }: { place: TripPlace; desti
     setBusy(true)
     setMessage('')
     setPreview(null)
-    const snapshot = { name: place.name.trim(), address: place.address.trim(), destination: destination.trim() }
+    setConfirmedPhoto('')
+    const snapshot = { name: place.name.trim(), address: place.address.trim(), destination: destination.trim(), mapUrl: place.mapUrl.trim() }
     try {
-      const candidates = await researchPlace(snapshot.name, snapshot.address, snapshot.destination, !place.imageUrl.trim(), controller.signal)
+      const candidates = await researchPlace(snapshot.name, snapshot.address, snapshot.destination, snapshot.mapUrl, !place.imageUrl.trim(), controller.signal)
       if (controller.signal.aborted) return
       setPreview({ ...snapshot, candidates })
       if (!candidates.length) setMessage('沒有找到可確認的公開來源，可手動補充。')
@@ -381,25 +383,28 @@ function PlaceResearch({ place, destination, change }: { place: TripPlace; desti
 
   function choose(candidate: PublicPlaceCandidate) {
     if (!preview || preview.name !== place.name.trim() || preview.address !== place.address.trim()
-      || preview.destination !== destination.trim()) { setMessage('地點資料已更新，請重新搜尋。'); return }
+      || preview.destination !== destination.trim() || preview.mapUrl !== place.mapUrl.trim()) { setMessage('地點資料已更新，請重新搜尋。'); return }
     const sourceUrl = wikipediaSource(candidate.sourceUrl)
     if (!sourceUrl || typeof candidate.excerpt !== 'string' || !candidate.excerpt.trim()) { setMessage('來源資料無效，請重新搜尋。'); return }
-    const imageUrl = httpsLink(candidate.imageUrl)
-    const creditUrl = httpsLink(candidate.photoCreditUrl)
-    const photo = candidate.match === 'same-place' && !place.imageUrl.trim() && !place.photoSource.trim() && !place.photoCreditUrl?.trim() && imageUrl && creditUrl
+    const photoCandidate = candidate.match === 'same-place' ? candidate
+      : confirmedPhoto === candidate.sourceUrl ? candidate.confirmPhoto : undefined
+    const imageUrl = httpsLink(photoCandidate?.imageUrl)
+    const creditUrl = httpsLink(photoCandidate?.photoCreditUrl)
+    const photo = !place.imageUrl.trim() && !place.photoSource.trim() && !place.photoCreditUrl?.trim() && imageUrl && creditUrl
       && new URL(imageUrl).hostname === 'upload.wikimedia.org'
-      && new URL(creditUrl).hostname === 'commons.wikimedia.org' && candidate.photoSource
-      ? { imageUrl, photoCreditUrl: creditUrl, photoSource: candidate.photoSource } : {}
+      && new URL(creditUrl).hostname === 'commons.wikimedia.org' && photoCandidate?.photoSource
+      ? { imageUrl, photoCreditUrl: creditUrl, photoSource: photoCandidate.photoSource } : {}
     const emptyDescription = !place.description?.trim() && (!place.researchSourceUrl?.trim() || place.researchSourceUrl === sourceUrl)
     change({ ...place, ...photo,
       description: emptyDescription ? candidate.excerpt.slice(0, 400) : place.description,
       websiteUrl: place.websiteUrl?.trim() ? place.websiteUrl : sourceUrl,
       researchSourceUrl: emptyDescription && !place.researchSourceUrl?.trim() ? sourceUrl : place.researchSourceUrl })
     setPreview(null)
-    setMessage('已將選擇的來源填入空白欄位；地址與位置仍請自行確認。')
+    setMessage('已將選擇的來源填入空白欄位；地址與位置仍請自行確認。' +
+      (!place.imageUrl.trim() && !('imageUrl' in photo) ? ' 目前沒有可確認屬於此地點的授權照片。' : ''))
   }
 
-  const outdated = !!preview && (preview.name !== place.name.trim() || preview.address !== place.address.trim() || preview.destination !== destination.trim())
+  const outdated = !!preview && (preview.name !== place.name.trim() || preview.address !== place.address.trim() || preview.destination !== destination.trim() || preview.mapUrl !== place.mapUrl.trim())
   return <div className="wide">
     <button type="button" className="map planner-secondary" disabled={busy || !place.name.trim()} onClick={() => void find()}>
       <Search size={16} />{busy ? '正在搜尋…' : '搜尋公開資料'}
@@ -412,10 +417,16 @@ function PlaceResearch({ place, destination, change }: { place: TripPlace; desti
         <p>{candidate.match === 'same-place' ? '名稱及所在地線索相符，仍請確認。' : '地點身分尚未確認，請核對所在地。'}</p>
         <p>{candidate.excerpt}</p>
         {wikipediaSource(candidate.sourceUrl) && <a href={wikipediaSource(candidate.sourceUrl)} target="_blank" rel="noreferrer">維基百科來源 ↗</a>}
-        {candidate.match === 'same-place' && candidate.photoSource && <p>照片：{candidate.photoSource}</p>}
+        {candidate.match === 'same-place' && candidate.photoSource
+          ? <p>照片：{candidate.photoSource}</p>
+          : candidate.confirmPhoto && !place.imageUrl.trim() ? <>
+            <p>找到可能的授權照片：{candidate.confirmPhoto.photoSource}。地點身分尚未確認。</p>
+            <label><input type="checkbox" checked={confirmedPhoto === candidate.sourceUrl} disabled={outdated}
+              onChange={event => setConfirmedPhoto(event.target.checked ? candidate.sourceUrl : '')} />我已核對來源，確認照片與我的地點相同</label>
+          </> : !place.imageUrl.trim() && <p>目前沒有可確認屬於此地點的授權照片。</p>}
         <button type="button" className="map" disabled={outdated} onClick={() => choose(candidate)}>選擇此來源</button>
       </li>)}</ol>
-      <button type="button" className="map" onClick={() => { setPreview(null); setMessage('') }}>取消搜尋結果</button>
+      <button type="button" className="map" onClick={() => { setPreview(null); setConfirmedPhoto(''); setMessage('') }}>取消搜尋結果</button>
     </section>}
     {!message && !preview && <p>查找維基百科來源供你核對；不會自動修改地點資料。</p>}
   </div>

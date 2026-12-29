@@ -27,6 +27,12 @@ import TripToolbarMenu from './TripToolbarMenu'
 import { TripExportChoices } from './TripToolbarMenu'
 import './plannerLayout.css'
 
+function placeCategoryForSuggestion(category: PlaceSuggestion['category']): TripPlace['category'] {
+  if (category === 'restaurant' || category === 'cafe') return 'restaurant'
+  if (category === 'attraction' || category === 'lodging') return category
+  return 'other'
+}
+
 interface AccountControl {
   account: Editor | null
   busy: boolean
@@ -395,7 +401,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
       || (place.name.trim().toLowerCase() === suggestion.title.trim().toLowerCase()
         && place.address.trim().toLowerCase() === suggestion.address.trim().toLowerCase()))
     const createdPlace = !existing && shown.places.length < maxTripPlaces
-      ? { ...emptyPlace(), name: suggestion.title, address: suggestion.address, mapUrl } : undefined
+      ? { ...emptyPlace(), name: suggestion.title, address: suggestion.address, mapUrl, category: placeCategoryForSuggestion(suggestion.category) } : undefined
     const place = existing ?? createdPlace
     const stop: TripStop = {
       ...emptyStop(), title: suggestion.title, time: suggestion.time, location: suggestion.address,
@@ -421,9 +427,13 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
       let place = next.places.find(item => mapsLink(item.mapUrl) === url)
       if (!place) {
         if (next.places.length >= maxTripPlaces) throw new Error('INVALID_BATCH')
-        place = { ...emptyPlace(), name: suggestion.title.trim(), address: suggestion.address.trim(), mapUrl: url }
+        place = { ...emptyPlace(), name: suggestion.title.trim(), address: suggestion.address.trim(), mapUrl: url, category: placeCategoryForSuggestion(suggestion.category) }
         if (!place.name) throw new Error('INVALID_BATCH')
         next.places.push(place)
+      } else if (suggestion.categoryEdited && suggestion.category &&
+        ['restaurant', 'cafe', 'attraction', 'lodging', 'other'].includes(suggestion.category)) {
+        place = { ...place, category: placeCategoryForSuggestion(suggestion.category) }
+        next.places = next.places.map(entry => entry.id === place!.id ? place! : entry)
       }
       day.stops.push({ ...emptyStop(), title: suggestion.title.trim(), time: suggestion.time,
         location: suggestion.address, placeId: place.id, ...(suggestion.category ? { category: suggestion.category } : {}) })

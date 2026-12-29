@@ -10,12 +10,14 @@ try {
   if(!auth.emulatorConfig || auth.app.options.projectId!=='demo-hanoi')throw Error('demo only')
   const sub=crypto.randomUUID()
   await authModule.signInWithCredential(auth,authModule.GoogleAuthProvider.credential(JSON.stringify({sub,email:sub+'@example.com',email_verified:true,name:'Batch'})))
-  const {createTrip,updateTrip}=await import(base+'src/features/trips/trips.ts')
+  const {createTrip,updateTrip,emptyPlace}=await import(base+'src/features/trips/trips.ts')
   const {parseTrip}=await import(base+'src/features/trips/tripModels.ts')
   const id=await createTrip(auth.currentUser.uid,'Rules fixture')
   const {firestore,db}=await (await import(base+'src/services/sharedItinerary.ts')).connection
   const trip=parseTrip(id,(await firestore.getDocFromServer(firestore.doc(db,'trips',id))).data())
-  await updateTrip({...trip,days:trip.days.map(day=>({...day,notes:'12:00–13:00 '+ '密'.repeat(200) +'\n6:00–6:30 長備註\n12:00–13:00 Duplicate',stops:[{id:crypto.randomUUID(),title:'Existing',time:'09:00–10:00',location:'',note:''}]}))})
+  const existing={...emptyPlace(),name:'Saved existing place',address:'Saved address',category:'lodging',description:'Preserve me',mapUrl:'https://www.google.com/maps/place/Place4,+Hanoi'}
+  const untouched={...emptyPlace(),name:'Unchanged place',address:'Unchanged address',category:'attraction',mapUrl:'https://www.google.com/maps/place/Place3,+Hanoi'}
+  await updateTrip({...trip,places:[untouched,existing],days:trip.days.map(day=>({...day,notes:'12:00–13:00 '+ '密'.repeat(200) +'\n6:00–6:30 長備註\n12:00–13:00 Duplicate',stops:[{id:crypto.randomUUID(),title:'Existing',time:'09:00–10:00',location:'',note:''}]}))})
   return id
  },base)
  await page.goto(base+'#trip/'+id)
@@ -109,6 +111,8 @@ try {
  assert.equal(await batch.getByLabel('地址',{exact:true}).first().inputValue(),'Edited address')
  await expect(batch.getByRole('button',{name:'AI 優化建議'})).toBeDisabled()
  assert.equal(aiCalls,3)
+ const confirmedCategories=['restaurant','cafe','attraction','other','restaurant']
+ for(const i of [0,1,2,4]) await batch.getByLabel('類別').nth(i).selectOption(confirmedCategories[i])
  assert.deepEqual(await read(),before)
  await batch.getByRole('button',{name:'確認加入'}).click()
  await expect(batch.getByText('已加入選取的地點。')).toBeVisible()
@@ -118,6 +122,17 @@ try {
  assert.equal(after.activities,before.activities+1)
  assert.deepEqual(after.trip.places.map(x=>x.mapUrl).sort(),[...links].sort())
  assert.deepEqual(after.trip.days[0].stops.slice(1).map(x=>x.time),['07:00','10:00','13:00','14:00','15:00'])
+ const stops=after.trip.days[0].stops.slice(1)
+ assert.deepEqual(stops.map(stop=>stop.category),confirmedCategories)
+ const placeFor=stop=>after.trip.places.find(place=>place.id===stop.placeId)
+ assert.deepEqual(stops.map(stop=>placeFor(stop).category),['restaurant','restaurant','attraction','attraction','restaurant'])
+ const normalized=await page.evaluate(async ({base,before,after})=>{
+  const {parseTrip}=await import(base+'src/features/trips/tripModels.ts')
+  return [parseTrip('fixture',before.trip).places,parseTrip('fixture',after.trip).places]
+ },{base,before,after})
+ assert.deepEqual(normalized[1].find(place=>place.mapUrl===links[3]),normalized[0].find(place=>place.mapUrl===links[3]))
+ const original=normalized[0].find(place=>place.mapUrl===links[4])
+ assert.deepEqual(normalized[1].find(place=>place.mapUrl===links[4]),{...original,category:'restaurant'})
  assert.equal(parseCalls,3)
 
  const fullId=await page.evaluate(async base=>{

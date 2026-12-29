@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import worker from '../worker/index.mjs'
+import { guidePhoto } from '../worker/guide/guideSources.mjs'
 import { splitScheduleNotes } from '../src/shared/splitSchedule.ts'
+
+test('logo and SVG files are never accepted as place photographs', async () => {
+  for (const name of ['Taipei_101_logo.svg','Taipei_101_logo.png','Taipei_101_LOGO.jpg','台北101標誌.webp']) {
+    assert.deepEqual(await guidePhoto(name),{})
+  }
+})
 
 test('timed lines become separate stops while general notes remain', () => {
   const original = [
@@ -53,6 +60,7 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
   let mapsCalls = 0
   let tavilyCalls = 0
   let photoLicense = 'CC BY-SA 4.0'
+  let photoIsLogo = false
   let forceVerificationLimit = false
   let forceVerificationTimeout = false
   let includeUsage = false
@@ -88,16 +96,31 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
         { title: 'Unsafe', content: 'Skip', url: 'javascript:alert(1)' },
       ] })
     }
+    if (new URL(url).hostname === 'www.wikidata.org') {
+      assert.equal(url.searchParams.get('entity'),'Q83101')
+      assert.equal(url.searchParams.get('property'),'P18')
+      return Response.json({claims:{P18:[{rank:'normal',mainsnak:{datatype:'commonsMedia',datavalue:{value:'Taipei 101 from Xiangshan 20250731.jpg'}}}]}})
+    }
     if (new URL(url).hostname === 'commons.wikimedia.org') {
-      assert.equal(url.searchParams.get('titles'), 'File:Lake.jpg')
+      const isTaipei=url.searchParams.get('titles') === 'File:Taipei 101 from Xiangshan 20250731.jpg'
+      if(!isTaipei) assert.equal(url.searchParams.get('titles'), 'File:Lake.jpg')
       return Response.json({ query: { pages: [{ imageinfo: [{
-        thumburl: 'https://upload.wikimedia.org/lake.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:Lake.jpg',
-        extmetadata: { Artist: { value: '<a>Example Photographer</a>' }, LicenseShortName: { value: photoLicense } },
+        thumburl: isTaipei ? 'https://thumb.wikimedia.org/taipei.jpg' : 'https://upload.wikimedia.org/lake.jpg',
+        url: isTaipei ? 'https://upload.wikimedia.org/taipei.jpg' : 'https://upload.wikimedia.org/lake.jpg',
+        descriptionurl: isTaipei ? 'https://commons.wikimedia.org/wiki/File:Taipei_101_from_Xiangshan_20250731.jpg' : 'https://commons.wikimedia.org/wiki/File:Lake.jpg',
+        extmetadata: { Artist: { value: '<a>Example Photographer</a>' }, LicenseShortName: { value: photoLicense }, ...(photoIsLogo ? { ImageDescription: { value: 'Official logo' } } : {}) },
       }] }] } })
     }
     if (new URL(url).hostname.endsWith('.wikipedia.org')) {
       if (url.searchParams.get('pageids') === '42') return Response.json({ query: { pages: [{ pageimage: 'Lake.jpg' }] } })
       wikiQueries.add(url.searchParams.get('gsrsearch'))
+      if (url.searchParams.get('gsrsearch') === '台北101') return Response.json(url.hostname === 'zh.wikipedia.org' ? {query:{pages:[
+        {pageid:7253,title:'台北101',extract:'台北101是臺北的摩天大樓。',pageimage:'Taipei_101_logo.svg',
+          coordinates:[{lat:25.03361111,lon:121.56444444,primary:true,globe:'earth'}],pageprops:{wikibase_item:'Q83101'}},
+      ]}} : {})
+      if (url.searchParams.get('gsrsearch') === 'Taipei 101') return Response.json({ query: { pages: [
+        { pageid: 101, title: 'Taipei 101', extract: 'Taipei 101 is a skyscraper in Taipei, Taiwan.', pageimage: 'Lake.jpg' },
+      ] } })
       if (url.searchParams.get('gsrsearch') === 'Address Fixture') return Response.json(url.hostname === 'en.wikipedia.org'
         ? { query: { pages: [{ pageid: 44, title: 'Address Fixture', extract: 'Address Fixture is located at 12 Lake Street, Hanoi.', pageimage: 'Lake.jpg' }] } } : {})
       if (url.searchParams.get('gsrsearch') === 'False Match') return Response.json({ query: { pages: [
@@ -387,6 +410,35 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
     assert.ok(uncertain.every(item=>item.match==='review' && !item.imageUrl))
     assert.equal((await legacyResearch(input)).status,422)
   }
+  const taipeiInput={name:'台北101',address:'',destination:'台北',findPhoto:true}
+  const chineseTaipei=(await (await research(taipeiInput)).json()).candidates
+  assert.ok(wikiQueries.has('台北101'))
+  assert.equal(chineseTaipei[0].title,'台北101')
+  assert.equal(chineseTaipei[0].match,'review')
+  assert.equal(chineseTaipei[0].imageUrl,undefined)
+  assert.equal(chineseTaipei[0].confirmPhoto.imageUrl,'https://upload.wikimedia.org/taipei.jpg')
+  assert.equal(chineseTaipei[0].confirmPhoto.photoSource,'Example Photographer · CC BY-SA 4.0')
+  assert.equal((await legacyResearch(taipeiInput)).status,422)
+  const pinUrl='https://www.google.com/maps/place/Taipei+101/@25,121,17z/data=!3d25.03361111!4d121.56444444'
+  const pinMatch=(await (await research({...taipeiInput,mapUrl:pinUrl})).json()).candidates
+  assert.equal(pinMatch[0].match,'same-place')
+  assert.equal(pinMatch[0].imageUrl,'https://upload.wikimedia.org/taipei.jpg')
+  const mismatch=(await (await research({...taipeiInput,mapUrl:'https://www.google.com/maps/place/Taipei+101/data=!3d35!4d139'})).json()).candidates
+  assert.ok(mismatch.every(item=>item.match==='review' && !item.imageUrl && !item.confirmPhoto))
+  const viewport=(await (await research({...taipeiInput,mapUrl:'https://www.google.com/maps/place/Taipei+101/@25.03361111,121.56444444,17z'})).json()).candidates
+  assert.equal(viewport[0].match,'review')
+  assert.ok(viewport[0].confirmPhoto)
+  photoLicense='All rights reserved'
+  const taipeiUnlicensed=(await (await research(taipeiInput)).json()).candidates
+  assert.ok(taipeiUnlicensed.every(item=>!item.confirmPhoto && !item.imageUrl))
+  photoLicense='CC BY-SA 4.0'
+  photoIsLogo=true
+  const logoMetadata=(await (await research(taipeiInput)).json()).candidates
+  assert.ok(logoMetadata.every(item=>!item.confirmPhoto && !item.imageUrl))
+  photoIsLogo=false
+  const taipei=(await (await research({name:'Taipei 101',address:'',destination:'Taipei',findPhoto:true})).json()).candidates
+  assert.ok(taipei.length>0)
+  assert.ok(taipei.every(item=>item.match==='review' && !item.imageUrl && !item.photoSource))
   const ambiguous=(await (await research({name:'Ambiguous',address:'',findPhoto:true})).json()).candidates
   assert.ok(ambiguous.length>=2)
   assert.ok(ambiguous.every(item=>item.match==='review' && !item.imageUrl))

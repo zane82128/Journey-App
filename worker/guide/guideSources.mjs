@@ -17,7 +17,7 @@ function guideQueries(name) {
   if (/長安名勝群|tràng an/iu.test(cleaned)) return [['zh', '長安名勝群'], ['vi', 'Quần thể danh thắng Tràng An']]
   if (/碧洞寺|bích động/iu.test(cleaned)) return [['zh', '碧洞寺'], ['vi', 'Chùa Bích Động']]
   const hasHan = /[\u3400-\u9fff]/u.test(cleaned)
-  const localName = cleaned.replace(/[^\p{Script=Han}\s]/gu, ' ').replace(/\s+/g, ' ').trim()
+  const localName = cleaned.replace(/[^\p{Script=Han}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim()
   const latinName = cleaned.replace(/[\p{Script=Han}]+/gu, ' ').replace(/\s+/g, ' ').trim()
   if (hasHan) return [['zh', localName], ['en', /\p{Script=Latin}{3}/u.test(latinName) ? latinName : localName]]
   return [['en', cleaned], ['vi', cleaned]]
@@ -29,7 +29,7 @@ export async function guideResults({ name }, limit = 4) {
     const url = new URL(`https://${language}.wikipedia.org/w/api.php`)
     url.search = new URLSearchParams({
       action: 'query', format: 'json', formatversion: '2', generator: 'search', gsrsearch: query,
-      gsrnamespace: '0', gsrlimit: String(limit), prop: 'extracts|pageimages', exintro: '1', explaintext: '1', exlimit: 'max', piprop: 'name', pilicense: 'free',
+      gsrnamespace: '0', gsrlimit: String(limit), prop: 'extracts|pageimages|coordinates|pageprops', ppprop: 'wikibase_item', coprimary: 'primary', exintro: '1', explaintext: '1', exlimit: 'max', piprop: 'name', pilicense: 'free',
     }).toString()
     const response = await fetch(url, {
       redirect: 'manual', signal: AbortSignal.timeout(6500),
@@ -40,10 +40,55 @@ export async function guideResults({ name }, limit = 4) {
     if (data.error) throw new Error('SEARCH_UNAVAILABLE')
     return (data.query?.pages ?? []).filter(page => Number.isSafeInteger(page.pageid) && page.pageid > 0
       && typeof page.title === 'string' && typeof page.extract === 'string' && page.extract.trim())
-      .map(page => ({ title: page.title.slice(0, 160), excerpt: page.extract.slice(0, 500), image: page.pageimage, url: `https://${language}.wikipedia.org/?curid=${page.pageid}` }))
+      .map(page => ({ title: page.title.slice(0, 160), excerpt: page.extract.slice(0, 500), image: page.pageimage, coordinates: page.coordinates?.[0], entity: page.pageprops?.wikibase_item, url: `https://${language}.wikipedia.org/?curid=${page.pageid}` }))
   }))
   if (results.every(result => result.status === 'rejected')) throw new Error('SEARCH_UNAVAILABLE')
   return results.flatMap(result => result.status === 'fulfilled' ? result.value : [])
+}
+
+// Only a Google Maps place-pin pair in a data segment is usable; viewport coordinates are excluded.
+function mapsPlacePin(value) {
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'https:' || url.hostname !== 'www.google.com' || url.username || url.password || url.port) return null
+    const place = /^\/maps\/place\/[^/]+/.exec(url.pathname)
+    if (!place) return null
+    const data = url.pathname.slice(place[0].length).split('/').find(segment => segment.startsWith('data=')) || ''
+    const match = data.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/)
+    if (!match) return null
+    const lat = Number(match[1]), lon = Number(match[2])
+    return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null
+  } catch { return null }
+}
+function wikiPoint(value) {
+  if (!value || value.globe !== 'earth' || value.primary !== true || typeof value.lat !== 'number' || typeof value.lon !== 'number'
+    || (value.precision !== undefined && (typeof value.precision !== 'number' || value.precision <= 0 || value.precision > 0.001))
+    || !Number.isFinite(value.lat) || !Number.isFinite(value.lon) || Math.abs(value.lat) > 90 || Math.abs(value.lon) > 180) return null
+  return value
+}
+function distanceMetres(a, b) {
+  const rad = Math.PI / 180
+  const dLat = (a.lat - b.lat) * rad, dLon = (a.lon - b.lon) * rad
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2
+  return 12742000 * Math.asin(Math.min(1, Math.sqrt(h)))
+}
+
+// P18 is the primary image attached to this article's Wikidata entity, not a free-text image search.
+async function articlePrimaryPhoto(item) {
+  if (typeof item.entity === 'string' && /^Q[1-9]\d{0,11}$/.test(item.entity)) {
+    try {
+      const url = new URL('https://www.wikidata.org/w/api.php')
+      url.search = new URLSearchParams({ action: 'wbgetclaims', format: 'json', entity: item.entity, property: 'P18' }).toString()
+      const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(5000), headers: { 'User-Agent': wikiAgent } })
+      if (response.ok) {
+        const data = await response.json()
+        const file = data.claims?.P18?.find(claim => claim.rank !== 'deprecated' && claim.mainsnak?.datatype === 'commonsMedia')?.mainsnak?.datavalue?.value
+        const photo = await guidePhoto(file)
+        if (photo.imageUrl) return photo
+      }
+    } catch { /* Fall back to the article's image when available. */ }
+  }
+  return guidePhoto(item.image).catch(() => ({}))
 }
 
 // Wikipedia candidates remain user-selectable; a photo requires name and locality evidence.
@@ -51,6 +96,8 @@ export async function publicPlaceCandidates(input) {
   const normalize = value => value.normalize('NFKD').toLocaleLowerCase().replace(/\p{M}/gu, '')
     .replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ')
   const name = normalize(input.name)
+  const nameKey = value => normalize(value).replaceAll('臺', '台').replace(/\s+/g, '')
+  const pin = mapsPlacePin(input.mapUrl || '')
   const address = normalize(input.address || '')
   const strongAddress = /\d/u.test(address) && address.length >= 10 && address.split(' ').length >= 3
   const results = await guideResults(input, 4)
@@ -66,10 +113,17 @@ export async function publicPlaceCandidates(input) {
     // A single unambiguous statement avoids treating a mentioned or former address as the venue's.
     const statements = [name + ' is located at ' + address, name + ' is situated at ' + address,
       name + ' address is ' + address]
-    const exact = !!name && title === name && strongAddress && statements.includes(excerpt)
-    const photo = exact && input.findPhoto ? await guidePhoto(item.image).catch(() => ({})) : {}
+    const nameMatch = !!name && nameKey(item.title) === nameKey(input.name)
+    const point = wikiPoint(item.coordinates)
+    const distance = pin && point ? distanceMetres(pin, point) : null
+    const addressStatement = strongAddress && title === name && statements.includes(excerpt)
+    const addressConflict = strongAddress && excerpt.includes(address) && !addressStatement
+    const conflict = (distance !== null && distance > 100) || addressConflict
+    const exact = nameMatch && !conflict && (addressStatement || (distance !== null && distance <= 100))
+    const photo = input.findPhoto && nameMatch && !conflict ? await articlePrimaryPhoto(item).catch(() => ({})) : {}
     return { title: item.title, excerpt: item.excerpt.slice(0, 400), sourceUrl: item.url,
-      sourceLabel: '維基百科', match: exact ? 'same-place' : 'review', ...photo }
+      sourceLabel: '維基百科', match: exact ? 'same-place' : 'review',
+      ...(exact ? photo : photo.imageUrl ? { confirmPhoto: photo } : {}) }
   }))
 }
 
@@ -88,21 +142,26 @@ export async function guideArticleImage(source) {
 }
 
 export async function guidePhoto(file) {
-  if (typeof file !== 'string' || !/\.(jpe?g|png|webp)$/i.test(file) || file.length > 250) return {}
+  if (typeof file !== 'string' || !/\.(jpe?g|png|webp)$/i.test(file) || file.length > 250
+    || /logo|logotype|標誌|标志|徽標|徽标|商標|商标/iu.test(file)) return {}
   const url = new URL('https://commons.wikimedia.org/w/api.php')
   url.search = new URLSearchParams({
     action: 'query', format: 'json', formatversion: '2', titles: 'File:' + file, prop: 'imageinfo',
-    iiprop: 'url|extmetadata', iiurlwidth: '500', iiextmetadatafilter: 'Artist|LicenseShortName|Attribution',
+    iiprop: 'url|extmetadata', iiurlwidth: '500', iiextmetadatafilter: 'Artist|LicenseShortName|Attribution|ImageDescription|ObjectName',
   }).toString()
   const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(5000), headers: { 'User-Agent': wikiAgent } })
   if (!response.ok) return {}
   const image = (await response.json()).query?.pages?.[0]?.imageinfo?.[0]
   const license = image?.extmetadata?.LicenseShortName?.value
+  const description = [image?.extmetadata?.ImageDescription?.value, image?.extmetadata?.ObjectName?.value]
+    .filter(value => typeof value === 'string').join(' ').replace(/<[^>]*>/g, ' ')
+  if (/logo|logotype|標誌|标志|徽標|徽标|商標|商标/iu.test(description)) return {}
   if (!/^(CC BY(?:-SA)? [1-4]\.0|CC0 1\.0|Public domain)$/i.test(license ?? '')) return {}
   const credit = image.extmetadata.Attribution?.value || image.extmetadata.Artist?.value || ''
   const artist = credit.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
   if ((!artist && /^CC BY/i.test(license)) || artist.length + license.length + 3 > 160) return {}
-  const imageUrl = image.thumburl ?? image.url ?? ''
+  const imageUrl = typeof image.thumburl === 'string' && image.thumburl.startsWith('https://upload.wikimedia.org/')
+    ? image.thumburl : image.url ?? ''
   const photoCreditUrl = image.descriptionurl ?? ''
   if (!imageUrl.startsWith('https://upload.wikimedia.org/') || !photoCreditUrl.startsWith('https://commons.wikimedia.org/wiki/File:')
     || imageUrl.length > 2048 || photoCreditUrl.length > 2048) return {}
