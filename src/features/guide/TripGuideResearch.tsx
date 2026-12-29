@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Sparkles, Ellipsis, ImagePlus, RefreshCw, X } from 'lucide-react'
-import { AiRateLimitError, aiImportEnabled, researchTripPlaces, verifyGuideSources, type GuideMatch } from '../../services/aiImport'
+import { AiRateLimitError, aiImportEnabled, researchPlace, researchTripPlaces, verifyGuideSources, type GuideMatch } from '../../services/aiImport'
 import TripToolbarMenu from '../trips/TripToolbarMenu'
 import ExternalGuideImport from './ExternalGuideImport'
 import { guideSnapshotKey, httpsLink, type TripDay, type TripPlace } from '../trips/trips'
@@ -35,7 +35,7 @@ export default function TripGuideResearch({ days, places, destination, apply, he
   const request = useRef<AbortController | null>(null)
   const previewRegion = useRef<HTMLElement>(null)
   const [mode, setMode] = useState<'organize' | 'photos' | null>(null)
-  const [preview, setPreview] = useState<{ days: TripDay[]; places: TripPlace[]; inputKey: string } | null>(null)
+  const [preview, setPreview] = useState<{ days: TripDay[]; places: TripPlace[]; inputKey: string; kind: 'photos' | 'organize' } | null>(null)
   const [excluded, setExcluded] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -85,9 +85,16 @@ export default function TripGuideResearch({ days, places, destination, apply, he
       setMessage(`已補齊 ${confirmed} 筆 · 待處理 ${pending} 筆 · 待補查 ${review} 筆。${detail}`)
     }
 
+    function savePartialPhotos() {
+      if (!photoOnly || workingPlaces === places) return
+      setExcluded(new Set())
+      setPreview({ days: workingDays, places: workingPlaces, inputKey: guideInput, kind: 'photos' })
+    }
+
     async function wait(seconds: number) {
       signal.throwIfAborted()
-      progress(`額度恢復後會自動續跑，約 ${seconds} 秒。`)
+      savePartialPhotos()
+      progress(`額度恢復後會自動續跑，約 ${seconds} 秒。已完成的照片保留在預覽。`)
       await new Promise<void>((resolve, reject) => {
         function abort() {
           window.clearTimeout(timer)
@@ -130,7 +137,20 @@ export default function TripGuideResearch({ days, places, destination, apply, he
       if (!photoOnly) checkpoint(entries)
       const fresh = entries.filter(entry => entry.match.status === 'pending' && (photoOnly || !entry.candidate.key || workingPlaces.some(place => place.guideKey === entry.candidate.key || place.id === entry.candidate.placeId)))
       progress(photoOnly ? '正在補照片。' : '正在查找資料來源。')
-      for (let offset = 0; offset < fresh.length; offset += 6) {
+      if (photoOnly) {
+        for (const { candidate } of fresh) {
+          const results = await withQuota(() => researchPlace(candidate.name, candidate.address, candidate.destination || destination, candidate.mapUrl || '', true, signal))
+          const match = results.find(result => result.match === 'same-place' && result.imageUrl && result.photoCreditUrl && result.photoSource)
+          const imageUrl = httpsLink(match?.imageUrl)
+          const photoCreditUrl = httpsLink(match?.photoCreditUrl)
+          const verified = imageUrl && photoCreditUrl && match?.photoSource
+            && new URL(imageUrl).hostname === 'upload.wikimedia.org' && new URL(photoCreditUrl).hostname === 'commons.wikimedia.org'
+          updateDraft(workingDays, workingPlaces.map(place => place.id !== candidate.placeId ? place : verified
+            ? { ...place, imageUrl, photoCreditUrl, photoSource: match!.photoSource!, guidePhotoStatus: 'confirmed' }
+            : { ...place, guidePhotoStatus: 'missing' }))
+          progress()
+        }
+      } else for (let offset = 0; offset < fresh.length; offset += 6) {
         const batch = fresh.slice(offset, offset + 6)
         const { places: results } = await withQuota(() => researchTripPlaces(batch.map(({ candidate }) => {
           const { name, address, findPhoto, findDescription, photoArticle, destination: area, kind, category } = candidate
@@ -139,19 +159,10 @@ export default function TripGuideResearch({ days, places, destination, apply, he
         batch.forEach((entry, index) => {
           entry.match = results.find(result => result.index === index) ?? { ...entry.match, status: 'failed' }
         })
-        if (photoOnly) {
-          const found = new Map(batch.map(({ candidate, match }) => [candidate.placeId, match]))
-          updateDraft(workingDays, workingPlaces.map(place => {
-            const match = found.get(place.id)
-            const imageUrl = httpsLink(match?.imageUrl)
-            const photoCreditUrl = httpsLink(match?.photoCreditUrl)
-            return imageUrl && photoCreditUrl && match?.photoSource
-              ? { ...place, imageUrl, photoCreditUrl, photoSource: match.photoSource, guidePhotoStatus: 'confirmed' } : match ? { ...place, guidePhotoStatus: 'missing' } : place
-          }))
-        } else checkpoint(batch)
+        checkpoint(batch)
         progress()
       }
-      const pending = entries.filter(entry => entry.match.evidenceToken)
+      const pending = photoOnly ? [] : entries.filter(entry => entry.match.evidenceToken)
       while (pending.length) {
         const batch = pending.splice(0, 10)
         // Encoded evidence size is a conservative ceiling for article text and batch overhead.
@@ -189,12 +200,17 @@ export default function TripGuideResearch({ days, places, destination, apply, he
           (destinationNames.includes(place.name.trim().normalize('NFKC').toLowerCase()) || genericFood.test(place.name.trim().normalize('NFKC'))
             || (place.guideKind !== 'region' && place.guideStatus !== 'confirmed') || place.guidePendingSuggestion))
           .map(place => place.id)))
-        setPreview({ days: workingDays, places: workingPlaces, inputKey: guideInput })
+        setPreview({ days: workingDays, places: workingPlaces, inputKey: guideInput, kind: photoOnly ? 'photos' : 'organize' })
       }
       progress(capped ? '已達地點數量上限。請確認預覽。' : '整理完成，請確認預覽。')
-    } catch {
-      if (!signal.aborted) setMessage('無法完成整理，請稍後再試。')
-      else if (signal.reason === 'itinerary-changed') setMessage('行程已更新，請重新整理。')
+    } catch (error) {
+      if (photoOnly && signal.reason !== 'itinerary-changed') savePartialPhotos()
+      if (!signal.aborted) {
+        const saved = photoOnly && workingPlaces !== places ? '已完成的照片保留在預覽。' : ''
+        const delay = error instanceof AiRateLimitError ? `請於 ${error.retryAfter} 秒後重試。` : '請稍後再試。'
+        setMessage(`無法完成搜尋。${saved}${delay}`)
+      } else if (signal.reason === 'itinerary-changed') setMessage('行程已更新，請重新整理。')
+      else if (photoOnly && workingPlaces !== places) setMessage('已取消搜尋，已完成的照片保留在預覽。')
     } finally {
       request.current = null
       setBusy(false)
@@ -213,26 +229,26 @@ export default function TripGuideResearch({ days, places, destination, apply, he
       {aiImportEnabled && (busy
         ? <button className="map planner-secondary" type="button" onClick={() => {
           request.current?.abort('cancelled')
-          setMessage('已取消整理。')
-        }}><X size={18}/>取消整理</button>
-        : <button className="map planner-secondary" type="button" disabled={!days.some(day => day.stops.length || day.title || day.notes)}
-          onClick={() => { setPreview(null); setMode('organize') }}><Sparkles size={18}/>AI 整理資料</button>)}
+          setMessage('已取消搜尋。')
+        }}><X size={18}/>取消搜尋</button>
+        : <button className="button" type="button" disabled={!places.some(place => !place.imageUrl && !place.guidePendingSuggestion && place.category !== 'lodging' && place.name.trim())}
+          onClick={() => { setPreview(null); setMode('photos') }}><ImagePlus size={18}/>搜尋照片</button>)}
       {addButton}
       <TripToolbarMenu label="更多資料操作" icon={<Ellipsis size={22}/>}>
-        {aiImportEnabled && places.some(place=>!place.imageUrl&&!place.guidePendingSuggestion) && <button type="button" disabled={busy} onClick={event=>{event.currentTarget.closest('details')!.open=false;setPreview(null);setMode('photos')}}><ImagePlus size={18}/>只補照片</button>}
+        {aiImportEnabled && <button type="button" disabled={busy || !days.some(day => day.stops.length || day.title || day.notes)} onClick={event=>{event.currentTarget.closest('details')!.open=false;setPreview(null);setMode('organize')}}><Sparkles size={18}/>AI 整理資料</button>}
         <button type="button" onClick={event=>{event.currentTarget.closest('details')!.open=false;setExternalOpen(true)}}><RefreshCw size={18}/>補查缺少的資料</button>
       </TripToolbarMenu>
     </div></div>
-    {mode && <section className="panel" aria-label="確認 AI 整理">
-      <h3>{mode === 'photos' ? 'AI 補齊照片' : 'AI 整理資料'}</h3>
-      <p>AI 會根據行程查找地點資料及圖片。結果會先顯示預覽，套用後仍可復原。</p>
+    {mode && <section className="panel" aria-label={mode === 'photos' ? '確認照片搜尋' : '確認 AI 整理'}>
+      <h3>{mode === 'photos' ? '搜尋照片' : 'AI 整理資料'}</h3>
+      <p>{mode === 'photos' ? '查找已核對地點身分的授權照片；結果先預覽，不會自動儲存。' : 'AI 會根據行程查找並核對地點資料及圖片。結果會先顯示預覽，套用後仍可復原。'}</p>
       <div className="actions">
-        <button className="button" type="button" onClick={() => { setMode(null); void run(mode === 'photos') }}>開始整理</button>
+        <button className="button" type="button" onClick={() => { setMode(null); void run(mode === 'photos') }}>{mode === 'photos' ? '開始搜尋' : '開始整理'}</button>
         <button className="map" type="button" onClick={() => setMode(null)}>取消</button>
       </div>
     </section>}
-    {preview && <section ref={previewRegion} tabIndex={-1} className="panel guide-preview" aria-label="AI 整理預覽">
-      <h3>AI 整理預覽</h3>
+    {preview && <section ref={previewRegion} tabIndex={-1} className="panel guide-preview" aria-label={preview.kind === 'photos' ? '照片預覽' : 'AI 整理預覽'}>
+      <h3>{preview.kind === 'photos' ? '照片預覽' : 'AI 整理預覽'}</h3>
       {stalePreview && <p role="alert">行程或地點已有更新，請重新整理後再套用。</p>}
       <p>套用前，原本的行程和地點資料會保留。</p>
       {preview.days.some((day, index) => JSON.stringify(day.stops) !== JSON.stringify(days[index]?.stops)) &&
@@ -264,7 +280,7 @@ export default function TripGuideResearch({ days, places, destination, apply, he
           })}</ul>}</div>)
       })()}</div>
       <div className="actions">
-        <button className="button" type="button" disabled={stalePreview} onClick={() => {
+        <button className="button" type="button" disabled={stalePreview || busy} onClick={() => {
           if (preview.inputKey !== guideInput) return
           const selected = selectGuideChanges(preview, days, places, excluded)
           if (JSON.stringify([selected.days, selected.places]) !== JSON.stringify([days, places])) {
@@ -276,7 +292,7 @@ export default function TripGuideResearch({ days, places, destination, apply, he
           }
           setPreview(null)
         }}>套用</button>
-        <button className="map" type="button" onClick={() => { setPreview(null); setMessage('已取消整理。') }}>取消預覽</button>
+        <button className="map" type="button" disabled={busy} onClick={() => { setPreview(null); setMessage('已取消整理。') }}>取消預覽</button>
       </div>
     </section>}
     <ExternalGuideImport expanded={externalOpen} close={()=>setExternalOpen(false)} targets={targets} destination={destination} disabled={busy} apply={entries => {

@@ -216,9 +216,13 @@ try {
     const activity = await firestore.getDocsFromServer(firestore.collection(db,'tripActivities',id,'entries'))
     return {revision,days,places,startDate,endDate,activityIds:activity.docs.map(doc => doc.id).sort()}
   }, {base,id})
+  async function openAI() {
+    await page.locator('summary[aria-label="更多資料操作"]').click()
+    await page.getByRole('button',{name:'AI 整理資料',exact:true}).click()
+  }
   await page.getByRole('status').filter({hasText:/^儲存中…$/}).waitFor({state:'hidden'})
   const before = await readTrip()
-  await page.getByRole('button',{name:'AI 整理資料',exact:true}).click()
+  await openAI()
   assert.equal(collectCalls, 0)
   await page.getByRole('button',{name:'開始整理',exact:true}).click()
   const preview = page.getByRole('region', { name: 'AI 整理預覽' })
@@ -236,7 +240,7 @@ try {
   assert.deepEqual(await readTrip(), before)
   collectCalls = 0
   verifyCalls = 0
-  await page.getByRole('button',{name:'AI 整理資料',exact:true}).click()
+  await openAI()
   await page.getByRole('button',{name:'開始整理',exact:true}).click()
   await preview.waitFor({timeout:20000})
   // Keep the date draft pending until AI Apply schedules the combined autosave.
@@ -355,15 +359,56 @@ try {
       const snapshot = await firestore.getDocFromServer(firestore.doc(db,'trips',id))
       const latest = parseTrip(id,snapshot.data())
       latest.days[0].stops[0].note = note
-      latest.places.push({...emptyPlace(),name:placeName})
+      for(const name of Array.isArray(placeName) ? placeName : [placeName]) latest.places.push({...emptyPlace(),name})
       await updateTrip(latest)
     }, {base,id,note,placeName})
     return readTrip()
   }
+  const photoNames=Array.from({length:7},(_,index)=>'Photo fixture '+index)
+  await updateAsCollaborator('Photo fixture note', photoNames)
+  await page.locator('.trip-guide-card').getByRole('heading',{name:photoNames[0],exact:true}).waitFor()
+  const beforePhoto=await readTrip()
+  const aiBefore={collectCalls,verifyCalls}
+  let photoCalls=0
+  await page.route('**/research-place',route=>{
+    photoCalls++
+    const request=JSON.parse(route.request().postDataJSON().text)
+    assert.equal(request.lookupVersion,2)
+    assert.equal(request.findPhoto,true)
+    if(photoCalls===6) return route.fulfill({status:429,headers:{'Retry-After':'5','Access-Control-Expose-Headers':'Retry-After'},json:{error:'SITE_RATE_LIMITED'}})
+    return route.fulfill({json:{candidates:[{
+      title:request.name,excerpt:'Verified public source.',sourceUrl:'https://en.wikipedia.org/?curid=42',sourceLabel:'維基百科',match:'same-place',
+      imageUrl:'https://upload.wikimedia.org/test.png',photoCreditUrl:'https://commons.wikimedia.org/wiki/File:Test.jpg',photoSource:'Photo CC BY 4.0',
+    }]}})
+  })
+  await expect(page.getByRole('button',{name:'搜尋照片',exact:true})).toBeVisible()
+  assert.equal(photoCalls,0)
+  await page.getByRole('button',{name:'搜尋照片',exact:true}).click()
+  await expect(page.getByRole('region',{name:'確認照片搜尋'})).toBeVisible()
+  assert.equal(photoCalls,0)
+  assert.deepEqual({collectCalls,verifyCalls},aiBefore)
+  await page.getByRole('button',{name:'開始搜尋',exact:true}).click()
+  const photoPreview=page.getByRole('region',{name:'照片預覽'})
+  await expect(page.getByRole('status').filter({hasText:'額度恢復後會自動續跑'})).toBeVisible({timeout:20000})
+  await expect(photoPreview).toBeVisible()
+  await expect(photoPreview.getByRole('checkbox')).toHaveCount(5)
+  await expect(photoPreview.getByRole('button',{name:'套用',exact:true})).toBeDisabled()
+  assert.equal(photoCalls,6)
+  assert.deepEqual({collectCalls,verifyCalls},aiBefore)
+  assert.deepEqual(await readTrip(),beforePhoto)
+  await expect(photoPreview.getByRole('checkbox')).toHaveCount(7,{timeout:20000})
+  await expect(photoPreview.getByRole('button',{name:'取消預覽',exact:true})).toBeEnabled()
+  assert.equal(photoCalls,8)
+  assert.deepEqual({collectCalls,verifyCalls},aiBefore)
+  assert.deepEqual(await readTrip(),beforePhoto)
+  await photoPreview.getByRole('button',{name:'取消預覽',exact:true}).click()
+  await expect(photoPreview).toBeHidden()
+  assert.deepEqual(await readTrip(),beforePhoto)
+
   async function openFreshPreview() {
     collectCalls = 0
     verifyCalls = 0
-    await page.getByRole('button',{name:'AI 整理資料',exact:true}).click()
+    await openAI()
     await page.getByRole('button',{name:'開始整理',exact:true}).click()
     await preview.waitFor({timeout:20000})
   }
