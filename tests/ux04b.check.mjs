@@ -48,9 +48,20 @@ try {
  const schedule=page.getByRole('dialog',{name:'AI 安排地點'})
  const linkInput=schedule.getByLabel('Google Maps 地點連結')
  const first='https://maps.app.goo.gl/abcdefg', second='https://maps.app.goo.gl/hijklmn'
+ await page.route('**/parse-places',route=>route.fulfill({json:{places:[{link:first,status:'unresolved',title:'',address:''}]}}))
+ await linkInput.fill(first)
+ await schedule.getByRole('button',{name:'讀取連結',exact:true}).click()
+ const single=schedule.getByRole('region',{name:'批次安排預覽'})
+ await single.getByRole('button',{name:'讀取地點資料'}).click()
+ await expect(single.getByText('無法解析，請手動輸入地點名稱。')).toBeVisible()
+ await single.getByLabel('地點名稱').fill('Single manual')
+ await expect(single.getByLabel('地點名稱')).toHaveValue('Single manual')
+ await expect(single.getByLabel('時間',{exact:true})).toHaveValue('')
+ await single.getByRole('button',{name:'取消預覽'}).click()
+ expect(attempts).toBe(0)
  for(const pasted of [first+' '+second,first+'\n'+second,first+second,first+','+second]) {
   await linkInput.fill(pasted)
-  await schedule.getByRole('button',{name:'安排到行程'}).click()
+  await schedule.getByRole('button',{name:'AI 安排到行程'}).click()
   const batch=schedule.getByRole('region',{name:'批次安排預覽'})
   await expect(batch.locator('li')).toHaveCount(2)
   await expect(batch).toContainText(first)
@@ -59,7 +70,7 @@ try {
   expect(attempts).toBe(0)
  }
  await schedule.getByLabel('Google Maps 地點連結').fill('https://maps.app.goo.gl/abcdefg')
- for(let i=0;i<2;i++){await schedule.getByRole('button',{name:'安排到行程'}).click();await expect(schedule.getByRole('alert')).toBeVisible()}
+ for(let i=0;i<2;i++){await schedule.getByRole('button',{name:'AI 安排到行程'}).click();await expect(schedule.getByRole('alert')).toBeVisible()}
  await schedule.getByRole('button',{name:'自行加入行程'}).click()
  const manual=schedule.getByRole('region',{name:'手動安排'})
  await manual.getByLabel('地點名稱').fill('Manual venue')
@@ -68,7 +79,7 @@ try {
  await manual.getByRole('button',{name:'加入行程'}).click()
  await expect(schedule.getByText('已加入 Day 1')).toBeVisible()
  await schedule.getByLabel('Google Maps 地點連結').fill('https://maps.app.goo.gl/abcdefg')
- await schedule.getByRole('button',{name:'安排到行程'}).click()
+ await schedule.getByRole('button',{name:'AI 安排到行程'}).click()
  await expect(schedule.getByRole('region',{name:'安排建議'})).toContainText('AI venue')
  const missing=schedule.getByRole('region',{name:'手動安排'})
  await expect(missing.getByRole('button',{name:'加入行程'})).toBeDisabled()

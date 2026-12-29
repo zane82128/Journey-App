@@ -169,6 +169,47 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
     body: JSON.stringify({ text: body }),
   }), env)
   const signed = await token()
+  const direct=[
+    'https://www.google.com/maps/place/Foo,+Hanoi/@21.1,105.2,17z/data=!3d21.03!4d105.85',
+    'https://www.google.com/maps/place/Bar,+Hanoi/@22.1,106.2,17z',
+    'https://www.google.com/maps/search/?api=1&query=Coffee+Hanoi',
+    mapsLink,
+    'https://www.google.com/maps/place/Fifth,+Hanoi',
+    'https://evil.example/maps/place/X',
+  ]
+  const savedKey=env.GROQ_API_KEY
+  delete env.GROQ_API_KEY
+  assert.equal((await send('bad',JSON.stringify(direct),origin,'parse-places')).status,401)
+  const parsedResponse=await send(signed,JSON.stringify(direct),origin,'parse-places')
+  assert.equal(parsedResponse.status,200)
+  const parsed=(await parsedResponse.json()).places
+  assert.deepEqual(parsed.map(x=>x.link),direct)
+  assert.deepEqual(parsed.map(x=>x.status),['place','place','search','place','place','invalid'])
+  assert.deepEqual(parsed[0].pin,[21.03,105.85])
+  assert.equal(parsed[1].pin,null)
+  assert.equal(parsed[2].title,'Coffee Hanoi')
+  const extraLinks=[
+    'https://www.google.com/maps/search/Coffee+Hanoi',
+    'https://www.google.com/maps/search/Path+Term?query=Preferred+Term&q=Second+Term',
+    'https://www.google.com/maps/search/Path+Term?q=Second+Term',
+    'https://www.google.com/maps/place/Fake!3d21.03!4d105.85',
+    'https://www.google.com/maps/place/Fake/@21,105,17z!3d21.03!4d105.85',
+    'https://www.google.com/maps/place/data=!3d21.03!4d105.85',
+    'https://www.google.com/maps/place/Real/@21,105,17z/data=!3d21.03!4d105.85',
+  ]
+  const extra=(await (await send(signed,JSON.stringify(extraLinks),origin,'parse-places')).json()).places
+  assert.deepEqual(extra.map(x=>x.link),extraLinks)
+  assert.deepEqual(extra.slice(0,3).map(x=>[x.status,x.title]),[['search','Coffee Hanoi'],['search','Preferred Term'],['search','Second Term']])
+  assert.deepEqual(extra.slice(3).map(x=>x.pin),[null,null,null,[21.03,105.85]])
+  assert.equal(calls,0)
+  assert.equal(tavilyCalls,0)
+  mapsLocation='https://evil.example/private'
+  const unsafe=(await (await send(signed,JSON.stringify([mapsLink]),origin,'parse-places')).json()).places[0]
+  assert.equal(unsafe.status,'unresolved')
+  assert.equal(unsafe.link,mapsLink)
+  mapsLocation='https://www.google.com/maps/place/16+B%C3%A1nh+Cu%E1%BB%91n+B%C3%A0+Xu%C3%A2n,+D%E1%BB%91c+P.+Ho%C3%A8+Nhai,+Ba+%C4%90%C3%ACnh,+H%C3%A0+N%E1%BB%99i/data=!4m2'
+  env.GROQ_API_KEY=savedKey
+  mapsCalls=0
   assert.equal((await send(signed, '', 'https://unrelated.example')).status, 403)
   const tampered = signed.slice(0, signed.lastIndexOf('.') + 1) + Buffer.alloc(256).toString('base64url')
   assert.equal((await send(tampered)).status, 401)

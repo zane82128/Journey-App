@@ -52,6 +52,14 @@ export async function schedulePlace(link: string, trip: Trip, signal: AbortSigna
   return { ...suggestion, mapLink: mapsLink(suggestion.mapLink) || mapsLink(link) }
 }
 
+export interface ParsedMapPlace { link: string; status: 'place' | 'search' | 'unresolved' | 'invalid'; title: string; address: string; pin?: [number, number] | null }
+export async function parsePlaceLinks(links: string[], signal: AbortSignal): Promise<ParsedMapPlace[]> {
+  const response = await requestAI(endpoint && new URL('./parse-places', endpoint).href, JSON.stringify(links), signal)
+  const data = await response.json() as { places: ParsedMapPlace[] }
+  if (!Array.isArray(data.places) || data.places.length !== links.length) throw new Error('INCOMPLETE_RESULT')
+  return data.places
+}
+
 export async function researchPlace(name: string, address: string, findPhoto: boolean, signal: AbortSignal) {
   const response = await requestAI(endpoint && new URL('./research-place', endpoint).href, JSON.stringify({ name, address, findPhoto }), signal)
   return response.json() as Promise<{ description: string; websiteUrl: string; imageUrl?: string; photoSource?: string; photoCreditUrl?: string }>

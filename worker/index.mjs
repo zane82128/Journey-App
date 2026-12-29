@@ -1,3 +1,4 @@
+import { parseMapLinks } from './ai/parsePlaces.mjs'
 import { drainTripViews, relayStore, syncTripView, viewStore } from './tripViewSync.mjs'
 import { guidePhoto, guideResults } from './guide/guideSources.mjs'
 import { requestGroq } from './ai/groq.mjs'
@@ -52,12 +53,13 @@ export default {
     const headers = new Headers({ ...cors, 'Cache-Control': 'no-store', Vary: 'Origin' })
     const reply = (status, body) => Response.json(body, { status, headers })
     const syncId = url.pathname.match(/^\/sync-trip-view\/([A-Za-z0-9]{20})$/)?.[1]
+    const parsingPlaces = url.pathname === '/parse-places'
     const arranging = url.pathname === '/schedule-place'
     const researching = url.pathname === '/research-place'
     const inventorying = url.pathname === '/inventory-guide'
     const batchResearch = url.pathname === '/research-trip-places'
     const resuming = url.pathname === '/verify-guide-sources'
-    if (!syncId && !arranging && !researching && !batchResearch && !inventorying && !resuming && url.pathname !== '/import') return reply(404, { error: 'NOT_FOUND' })
+    if (!syncId && !parsingPlaces && !arranging && !researching && !batchResearch && !inventorying && !resuming && url.pathname !== '/import') return reply(404, { error: 'NOT_FOUND' })
     if (!origin || origin !== env.SITE_ORIGIN) return reply(403, { error: 'ORIGIN' })
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers })
     if (request.method !== 'POST') return reply(405, { error: 'METHOD' })
@@ -75,7 +77,7 @@ export default {
         return reply(503, { error: 'SYNC_PENDING' })
       }
     }
-    if (!env.GROQ_API_KEY || !env.FIREBASE_PROJECT || !env.IMPORT_RATE) return reply(503, { error: 'UNAVAILABLE' })
+    if ((!parsingPlaces && !env.GROQ_API_KEY) || !env.FIREBASE_PROJECT || !env.IMPORT_RATE) return reply(503, { error: 'UNAVAILABLE' })
 
     let stage = 'firebase'
     const metrics = {
@@ -86,7 +88,7 @@ export default {
     try {
       const uid = await firebaseUser(request, env.FIREBASE_PROJECT)
       if (!uid) return reply(401, { error: 'LOGIN_REQUIRED' })
-      const text = await parseNotes(request, resuming ? 80000 : batchResearch ? 10000 : maxText)
+      const text = await parseNotes(request, parsingPlaces ? 22000 : resuming ? 80000 : batchResearch ? 10000 : maxText)
       const inventory = inventorying ? inventoryInput(text) : null
       if (inventorying && !inventory) return reply(400, { error: 'INVALID_INPUT' })
       const input = arranging ? placementInput(text) : null
@@ -96,6 +98,14 @@ export default {
       const batch = batchRequest?.candidates
       if (batchResearch && !batchRequest) return reply(400, { error: 'INVALID_INPUT' })
       if (!text || (arranging && !input) || (researching && !guide)) return reply(400, { error: 'INVALID_INPUT' })
+      if (parsingPlaces) {
+        let links
+        try { links = JSON.parse(text) } catch { return reply(400, { error: 'INVALID_INPUT' }) }
+        if (!Array.isArray(links) || !links.length || links.length > 10 || links.some(link => typeof link !== 'string' || link.length > 2048)) return reply(400, { error: 'INVALID_INPUT' })
+        const limit = await env.IMPORT_RATE.limit({ key: uid })
+        if (!limit.success) { headers.set('Retry-After', '60'); return reply(429, { error: 'SITE_RATE_LIMITED' }) }
+        return reply(200, { places: await parseMapLinks(links) })
+      }
       stage = 'rate-limit'
       const limiter = batchRequest?.collectOnly ? env.GUIDE_SEARCH_RATE ?? env.IMPORT_RATE : env.IMPORT_RATE
       const limit = await limiter.limit({ key: uid })

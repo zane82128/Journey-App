@@ -31,6 +31,7 @@ export default function AiPlaceSchedule({ trip, saving, add, addBatch, result }:
   const [proposal, setProposal] = useState<{ trip: Trip; suggestion: PlaceSuggestion } | null>(null)
   const [error, setError] = useState('')
   const [batch, setBatch] = useState('')
+  const [batchMode, setBatchMode] = useState<'parse' | 'ai'>('parse')
   const [manual, setManual] = useState(false)
   const [manualDay, setManualDay] = useState('')
   const [manualTime, setManualTime] = useState('')
@@ -44,7 +45,16 @@ export default function AiPlaceSchedule({ trip, saving, add, addBatch, result }:
     event.preventDefault()
     if (request.current || !link.trim()) return
     const input = link.trim()
+    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null
+    if (submitter?.value !== 'ai') {
+      setBatchMode('parse')
+      setBatch(link)
+      setError('')
+      setProposal(null)
+      return
+    }
     if (/\s/u.test(input) || (input.match(/https?:\/\//gi)?.length ?? 0) > 1) {
+      setBatchMode('ai')
       setBatch(link)
       setError('')
       return
@@ -80,15 +90,16 @@ export default function AiPlaceSchedule({ trip, saving, add, addBatch, result }:
   return <section className="panel ai-place-schedule">
     <h2 className="trip-editor-tool-heading"><Sparkles size={20} aria-hidden="true" />AI 安排地點</h2>
     <form className="planner-create" onSubmit={arrange}>
-      <p>AI 會先上網核對地點與旅程區域，提出適合的日期與時間供你確認。請先移除其中的私人資料。</p>
+      <p>先讀取地點連結，再自行確認名稱、日期與時間。也可選擇 AI 安排。</p>
       <label>Google Maps 地點連結
         <textarea inputMode="url" rows={3} required value={link} disabled={busy}
           onChange={event => {setLink(event.target.value);setManual(false);setProposal(null);setFailures(0);setError('');setBatch('')}} placeholder="https://maps.app.goo.gl/…" />
       </label>
-      <button className="button" aria-busy={busy} disabled={busy || !link.trim()}>{busy ? '正在安排…' : '安排到行程'}</button>
+      <button className="button" value="parse" aria-busy={busy} disabled={busy || !link.trim()}>讀取連結</button>
+      <button className="map" value="ai" disabled={busy || !link.trim()}>{busy ? '正在安排…' : 'AI 安排到行程'}</button>
       {error && <p role="alert">{error}</p>}
     </form>
-    {batch && <BatchPlaceSchedule key={batch} raw={batch} trip={trip} saving={saving} apply={addBatch} onCancel={() => setBatch('')}/>}
+    {batch && <BatchPlaceSchedule key={batchMode + batch} mode={batchMode} raw={batch} trip={trip} saving={saving} apply={addBatch} onCancel={() => setBatch('')}/>}
     {error && failures >= 2 && !manual && <button type="button" className="map" onClick={() => { setManual(true);setManualDay('');setManualTime('');setManualTitle('') }}>自行加入行程</button>}
     {proposal?.trip === trip && <section className="ai-place-result" aria-label="安排建議">
       <p><strong>{proposal.suggestion.title}</strong>{!manual && ` · Day ${proposal.suggestion.day + 1} · ${proposal.suggestion.time}`}</p>
