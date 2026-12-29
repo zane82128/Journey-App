@@ -33,6 +33,9 @@ function placeCategoryForSuggestion(category: PlaceSuggestion['category']): Trip
   return 'other'
 }
 
+// Development-only opt-in retains coverage of the hidden schedule workflow.
+const testScheduleEnabled = import.meta.env.DEV && import.meta.env.VITE_TEST_ENABLE_AI_SCHEDULE === 'true'
+
 interface AccountControl {
   account: Editor | null
   busy: boolean
@@ -674,7 +677,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
             {isOwner ? <button type="button" onClick={event=>runExport(event.currentTarget,()=>showEditorTool('settings',true))}><Share2 size={22}/>分享與權限</button> : null}
             <TripExportChoices onText={button => runExport(button, () => downloadTrip(shown))} onPrint={button => runExport(button, () => window.print())}/>
             <p className="trip-menu-meta">{shown.destination && <span>{shown.destination} ·</span>}{current.sharing === 'private' ? <Lock size={15} /> : <Share2 size={15} />}{current.sharingVersion===2?'具名成員與查看連結':sharingLabels[current.sharing]}</p>
-            {isEditing && aiImportEnabled && <button type="button" onClick={event=>runExport(event.currentTarget,()=>showEditorTool('ai'))}><Sparkles size={17}/>AI 安排地點</button>}
+            {isEditing && aiImportEnabled && testScheduleEnabled && <button type="button" onClick={event=>runExport(event.currentTarget,()=>showEditorTool('ai'))}><Sparkles size={17}/>AI 安排地點</button>}
             {isOwner && (isEditing
               ? <button type="button" onClick={event => runExport(event.currentTarget, () => {
                 showEditorTool('settings', true)
@@ -734,7 +737,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
       <div className="trip-editor-tools">
       <div className="gesture-tool-handle gesture-sheet-handle" aria-hidden="true" {...editorSheet} />
       <button className="trip-tool-close icon-button" type="button" aria-label="關閉編輯工具" onClick={() => closeDialog(editorDialog.current)}><X size={20} /></button>
-      {aiImportEnabled && <div id="trip-editor-ai" hidden={editorTool !== 'ai'}><AiPlaceSchedule trip={shown} saving={saving} add={addSuggestedPlace} addBatch={addSuggestedBatch}
+      {aiImportEnabled && testScheduleEnabled && <div id="trip-editor-ai" hidden={editorTool !== 'ai'}><AiPlaceSchedule trip={shown} saving={saving} add={addSuggestedPlace} addBatch={addSuggestedBatch}
         result={placedStop && lastPlacement && placedDay ? {
           title: placedStop.title, time: placedStop.time, day: shown.days.indexOf(placedDay) + 1,
           reason: lastPlacement.reason, show: showPlacement, undo: undoPlacement,
