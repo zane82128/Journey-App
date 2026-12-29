@@ -1,0 +1,1261 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light" />
+<link rel="icon" href="data:," />
+<title>想去倉庫原型</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@600;700;900&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  .sr-only{ position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  button:focus-visible, a:focus-visible, [tabindex]:focus-visible{
+    outline:3px solid #2f6b4f; outline-offset:2px; }
+  :root{
+    --pine:#234434; --pine-2:#35604a; --pine-3:#4a7a5e; --pine-soft:#e2ead6;
+    --ink:#24332a; --ink-2:#43564a; --ink-3:#52665a;
+    --cream:#fdfaf0; --panel:rgba(255,252,242,.84); --panel-2:rgba(255,255,255,.72);
+    --line:rgba(35,68,52,.13); --danger:#b3402e; --gold:#b98a3e; --gold-soft:#f3e5c3;
+    --shadow:0 18px 42px rgba(35,68,52,.14), 0 3px 10px rgba(35,68,52,.07);
+    --shadow-sm:0 8px 24px rgba(35,68,52,.11), 0 1px 4px rgba(35,68,52,.06);
+    --r:26px;
+  }
+  html,body{ margin:0; padding:0; }
+  body{
+    font-family:"Noto Sans TC", system-ui, sans-serif; color:var(--ink);
+    background:#e7ead6; min-height:100dvh; line-height:1.55;
+    padding-bottom:calc(92px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+  }
+  /* ---- misty karst backdrop ---- */
+  .bg{ position:fixed; inset:0; z-index:-1; overflow:hidden;
+    background:
+      radial-gradient(560px 380px at 82% -6%, rgba(246,221,166,.75), rgba(246,221,166,0) 65%),
+      radial-gradient(700px 500px at -12% 22%, rgba(255,252,238,.8), rgba(255,252,238,0) 60%),
+      linear-gradient(180deg,#f6f1de 0%,#ecefd9 34%,#dde6cb 68%,#c9dab9 100%); }
+  .bg svg{ position:absolute; inset:auto 0 0 0; width:100%; height:86%; }
+  .bg .fog{ position:absolute; left:-15%; right:-15%; height:130px; border-radius:50%;
+    background:radial-gradient(ellipse at center, rgba(253,250,240,.96), rgba(253,250,240,0) 68%);
+    filter:blur(8px); animation:fog-drift 26s ease-in-out infinite alternate; }
+  .bg .fog.f2{ animation-duration:34s; animation-direction:alternate-reverse; opacity:.85; }
+  .bg .fog.f3{ animation-duration:42s; opacity:.7; }
+  @keyframes fog-drift{ from{ transform:translateX(-2.5%);} to{ transform:translateX(2.5%);} }
+  .wrap{ max-width:540px; margin:0 auto; padding:0 18px; }
+
+  /* ---- header ---- */
+  header.top{ padding:26px 2px 2px; }
+  .crumb{ display:flex; align-items:center; gap:7px; font-size:13.5px; color:var(--ink-2); font-weight:500; }
+  .crumb b{ color:var(--pine); font-weight:700; }
+  .trip-tag{ margin-left:auto; font-size:12px; font-weight:700; letter-spacing:.06em; color:var(--pine);
+    background:rgba(255,252,242,.66); border:1px solid rgba(255,255,255,.75);
+    box-shadow:var(--shadow-sm); backdrop-filter:blur(10px);
+    padding:6px 12px; border-radius:999px; white-space:nowrap; }
+  h1{ font-family:"Noto Serif TC",serif; font-weight:900; font-size:42px; line-height:1.15;
+    letter-spacing:.06em; margin:16px 0 10px; color:#1e382b; }
+  h1::after{ content:""; display:block; width:52px; height:3px; border-radius:99px; margin-top:14px;
+    background:linear-gradient(90deg,var(--gold),rgba(185,138,62,0)); }
+  .sub{ margin:0; font-size:15px; line-height:1.8; color:var(--ink-2); max-width:30em; }
+  .sub b{ color:var(--pine); font-weight:700; }
+
+  /* ---- panels & form ---- */
+  .quick{ margin-top:22px; background:linear-gradient(165deg,rgba(255,253,246,.92),var(--panel));
+    border:1px solid rgba(255,255,255,.8); border-radius:var(--r); box-shadow:var(--shadow);
+    padding:22px 20px; backdrop-filter:blur(14px) saturate(1.15); }
+  .quick h2{ font-family:"Noto Serif TC",serif; font-size:19px; letter-spacing:.03em; margin:0 0 6px; color:#22392c; }
+  .quick p{ margin:0 0 6px; font-size:14.5px; color:var(--ink-2); line-height:1.75; }
+  .quick p b{ color:var(--pine); }
+  label.f, .f{ display:block; font-size:14px; font-weight:700; letter-spacing:.02em; margin:16px 0 7px; color:#33473a; }
+  label.f .req{ color:var(--danger); }
+  label.f .opt, .f .opt{ color:var(--ink-2); font-weight:500; }
+  input[type=text], input[type=url], input[type=time], input[type=search], textarea, select{
+    -webkit-appearance:none; appearance:none;
+    width:100%; font:inherit; font-size:15px; color:var(--ink);
+    background:rgba(255,255,255,.88); border:1.5px solid var(--line); border-radius:16px;
+    padding:13px 15px; min-height:50px; outline:none;
+    box-shadow:inset 0 1px 3px rgba(35,68,52,.05); transition:border-color .18s, box-shadow .18s; }
+  input::placeholder, textarea::placeholder{ color:#5f7263; opacity:1; }
+  textarea{ min-height:76px; resize:vertical; line-height:1.6; }
+  input:focus, textarea:focus, select:focus{ border-color:var(--pine-3); background:#fff;
+    box-shadow:0 0 0 4px rgba(74,122,94,.16); }
+  input.err{ border-color:var(--danger); box-shadow:0 0 0 4px rgba(179,64,46,.13); }
+  .hint{ font-size:13.5px; margin-top:7px; color:var(--ink-3); line-height:1.55; }
+  .hint.bad{ color:var(--danger); font-weight:700; }
+  .row{ display:flex; gap:10px; } .row>*{ flex:1; min-width:0; }
+  .btn{ font:inherit; font-weight:700; font-size:15px; letter-spacing:.03em; border:0; cursor:pointer;
+    border-radius:999px; min-height:50px; padding:13px 24px;
+    display:inline-flex; align-items:center; justify-content:center; gap:8px;
+    transition:transform .15s, box-shadow .15s, background .15s; }
+  .btn-pine{ background:linear-gradient(160deg,var(--pine-2),var(--pine) 62%); color:#f8f4e4;
+    box-shadow:0 10px 22px rgba(35,68,52,.32), inset 0 1px 0 rgba(255,255,255,.22); }
+  .btn-pine:hover{ transform:translateY(-1px); box-shadow:0 13px 26px rgba(35,68,52,.34), inset 0 1px 0 rgba(255,255,255,.22); }
+  .btn-pine:active{ transform:translateY(0); background:var(--pine); }
+  .btn-ghost{ background:rgba(255,255,255,.72); color:var(--pine); border:1.5px solid var(--line); }
+  .btn-ghost:hover{ background:rgba(255,255,255,.95); }
+  .btn-block{ width:100%; }
+  .btn[disabled]{ opacity:.55; box-shadow:none; cursor:not-allowed; transform:none; }
+
+  .cat-chips{ display:flex; flex-wrap:wrap; gap:8px; }
+  .chip{ font:inherit; font-size:14px; font-weight:700; cursor:pointer; min-height:44px;
+    padding:10px 18px; border-radius:999px; border:1.5px solid var(--line);
+    background:rgba(255,255,255,.66); color:var(--ink-2); transition:all .15s; }
+  .chip:hover{ border-color:rgba(35,68,52,.32); color:var(--pine); }
+  .chip:active{ background:var(--pine-soft); color:var(--pine); }
+  .chip.on{ background:linear-gradient(160deg,var(--pine-2),var(--pine)); border-color:transparent; color:#f8f4e4;
+    box-shadow:0 6px 14px rgba(35,68,52,.28); }
+
+  /* ---- toolbar ---- */
+  .toolbar{ margin-top:30px; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .toolbar h2{ font-family:"Noto Serif TC",serif; font-size:22px; letter-spacing:.04em; margin:0; color:#22392c; white-space:nowrap; }
+  .count{ font-size:13.5px; white-space:nowrap; color:var(--ink-2); font-weight:500; }
+  .export-all{ margin-left:auto; min-height:48px; padding:11px 18px; font-size:14.5px; white-space:nowrap; }
+  .filters{ display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
+  .search{ margin-top:12px; position:relative; }
+  .search input{ padding-left:44px; border-radius:999px; background:rgba(255,252,242,.8);
+    backdrop-filter:blur(10px); box-shadow:var(--shadow-sm); }
+  .search svg{ position:absolute; left:16px; top:50%; transform:translateY(-50%); color:var(--ink-2); }
+
+  /* ---- cards ---- */
+  .list{ margin-top:16px; display:flex; flex-direction:column; gap:14px; }
+  .card{ position:relative; background:linear-gradient(165deg,rgba(255,253,246,.92),var(--panel));
+    border:1px solid rgba(255,255,255,.8); border-radius:24px; box-shadow:var(--shadow-sm);
+    padding:18px; backdrop-filter:blur(14px) saturate(1.12);
+    transition:box-shadow .25s, transform .25s; }
+  .card:hover{ transform:translateY(-2px); box-shadow:var(--shadow); }
+  .card.flash{ box-shadow:0 0 0 3px var(--gold), var(--shadow); }
+  .card.menu-open{ z-index:25; }
+  .card-top{ display:flex; gap:14px; align-items:flex-start; }
+  .tile{ flex:0 0 auto; width:50px; height:50px; border-radius:17px; display:grid; place-items:center;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.65), inset 0 -6px 12px rgba(35,68,52,.07); }
+  .tile svg{ width:24px; height:24px; }
+  .card-main{ flex:1; min-width:0; padding-top:1px; }
+  .card-name{ font-family:"Noto Serif TC",serif; font-weight:700; font-size:18px; line-height:1.45;
+    letter-spacing:.015em; margin:-8px -6px -4px; padding:9px 6px; min-height:44px; border-radius:9px; overflow-wrap:anywhere;
+    cursor:text; -webkit-user-select:none; user-select:none; color:#22392c; }
+  .card-name.unnamed{ color:var(--ink-3); text-decoration:underline dotted rgba(82,102,90,.65); text-underline-offset:5px; }
+  .card-name:hover{ background:rgba(226,234,214,.6); }
+  .card-name:focus-visible{ outline:2px solid var(--pine-3); outline-offset:2px; }
+  .name-pencil{ display:inline-flex; vertical-align:-1px; margin-left:7px; color:var(--ink-2); opacity:.75; }
+  .name-pencil svg{ width:13px; height:13px; }
+  .card-name:hover .name-pencil, .card-name:focus-visible .name-pencil{ opacity:.95; }
+  input.inline-name-input{ font-family:"Noto Serif TC",serif; font-weight:700; font-size:18px;
+    line-height:1.45; min-height:44px; padding:8px 10px; margin:-1px 0 2px;
+    border:1.5px solid var(--pine-3); border-radius:11px; background:#fff;
+    box-shadow:0 0 0 4px rgba(74,122,94,.16); }
+  .card-note{ font-size:14.5px; overflow-wrap:anywhere; color:var(--ink-2); line-height:1.7; margin:0;
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .dots{ flex:0 0 auto; width:44px; height:44px; border:0; background:transparent; cursor:pointer;
+    border-radius:13px; color:var(--ink-2); display:grid; place-items:center; margin:-8px -8px 0 0; }
+  .dots:hover{ background:rgba(226,234,214,.7); color:var(--pine); }
+  .dots:active{ background:var(--pine-soft); }
+  .tags{ display:flex; flex-wrap:wrap; gap:7px; margin-top:13px; }
+  .tag{ font-size:12.5px; font-weight:700; letter-spacing:.05em; padding:5px 12px; border-radius:999px;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.55); }
+  .tag-status-want{ background:#fbeecd; color:#8a5c10; }
+  .tag-status-scheduled{ background:#d9e9d2; color:var(--pine); }
+  .tag-status-done{ background:#e7e7df; color:#565c52; }
+  .card-foot{ display:flex; align-items:center; gap:10px; margin-top:15px;
+    padding-top:14px; border-top:1px dashed rgba(35,68,52,.16); }
+  .link-text{ flex:1; min-width:0; font-size:13px; color:var(--ink-3); letter-spacing:.01em;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .maps-btn{ flex:0 0 auto; font-size:14px; white-space:nowrap; font-weight:700; color:var(--pine);
+    background:linear-gradient(160deg,#eaf0dd,var(--pine-soft)); border:1px solid rgba(35,68,52,.08);
+    border-radius:999px; cursor:pointer; min-height:44px; padding:10px 18px;
+    display:inline-flex; align-items:center; gap:6px; text-decoration:none; transition:all .15s; }
+  .maps-btn:hover{ background:var(--pine); color:#f8f4e4; }
+  .maps-btn:active{ background:var(--pine); color:#f8f4e4; }
+  .sched-line{ margin-top:12px; font-size:14px; font-weight:700; color:var(--pine);
+    background:linear-gradient(160deg,rgba(226,234,214,.9),rgba(214,228,200,.75));
+    border:1px solid rgba(35,68,52,.07); border-radius:14px; padding:10px 14px; }
+
+  .tag-vote{ background:var(--gold-soft); color:#6b4a0e; }
+  .sort-row{ display:flex; align-items:center; gap:10px; margin-top:14px; }
+  .sort-row .sort-label{ flex:0 0 auto; font-size:13.5px; font-weight:700; color:var(--ink-2); }
+  .sort-row .cat-chips{ flex:1; flex-wrap:nowrap; gap:7px; }
+  .sort-row .chip{ flex:1; min-width:0; padding:10px 4px; font-size:13.5px; white-space:nowrap; }
+  .added{ margin-left:auto; align-self:center; font-size:12.5px; font-weight:500;
+    color:var(--ink-3); white-space:nowrap; }
+
+  /* ---- voting ---- */
+  .vote{ margin-top:14px; background:rgba(255,255,255,.52);
+    border:1px solid rgba(35,68,52,.09); border-radius:18px; padding:13px 13px 11px; }
+  .vote-head{ display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+  .vote-title{ font-size:13.5px; font-weight:900; letter-spacing:.03em; color:#33473a; }
+  .vote-summary{ font-size:12.5px; font-weight:700; color:var(--ink-2); margin-left:auto; text-align:right; }
+  .vote-btns{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:10px; }
+  .vote-btn{ font:inherit; cursor:pointer; min-height:62px; border-radius:15px; position:relative;
+    border:1.5px solid var(--line); background:rgba(255,255,255,.78); color:var(--ink-2);
+    padding:9px 4px 8px; display:flex; flex-direction:column; align-items:center; gap:6px;
+    transition:background .15s, border-color .15s, color .15s; }
+  .vote-btn:hover{ border-color:rgba(35,68,52,.34); color:var(--pine); }
+  .vote-btn-top{ display:inline-flex; align-items:center; gap:5px; font-size:14.5px; font-weight:900;
+    line-height:1.2; white-space:nowrap; }
+  .vote-num{ font-size:12.5px; font-weight:700; opacity:.92; }
+  .vote-check{ position:absolute; top:-8px; right:-5px; display:grid; place-items:center;
+    width:21px; height:21px; border-radius:50%; background:var(--gold-soft); color:var(--pine);
+    border:2px solid #fffdf4; box-shadow:0 3px 8px rgba(35,68,52,.28); }
+  .vote-check svg{ width:11px; height:11px; }
+  .vote-avatars{ display:flex; align-items:center; min-height:23px; }
+  .avatar{ width:23px; height:23px; border-radius:50%; display:grid; place-items:center;
+    font-size:11px; font-weight:900; color:#fff8e7; border:2px solid #fffdf4;
+    margin-left:-6px; box-shadow:0 2px 5px rgba(35,68,52,.2); }
+  .avatar:first-child{ margin-left:0; }
+  .vote-none{ font-size:12px; font-weight:500; color:var(--ink-3); }
+  .vote-btn.on{ border-color:transparent; color:#f8f4e4; }
+  .vote-btn.on .vote-none{ color:rgba(248,244,228,.9); }
+  .vote-btn.on[data-vote="want"]{ background:linear-gradient(160deg,var(--pine-2),var(--pine));
+    box-shadow:0 7px 16px rgba(35,68,52,.3); }
+  .vote-btn.on[data-vote="meh"]{ background:linear-gradient(160deg,#8a5c10,#6f4a0c);
+    box-shadow:0 7px 16px rgba(111,74,12,.3); }
+  .vote-btn.on[data-vote="no"]{ background:linear-gradient(160deg,#c04a36,#9c3423);
+    box-shadow:0 7px 16px rgba(156,52,35,.3); }
+  .vote-mine{ margin-top:9px; font-size:12.5px; font-weight:500; color:var(--ink-3); line-height:1.55; }
+  .vote-mine b{ color:var(--pine); }
+
+  /* popover menu */
+  .menu{ position:absolute; top:56px; right:14px; z-index:30; width:220px;
+    background:rgba(255,253,245,.96); backdrop-filter:blur(16px);
+    border:1px solid rgba(255,255,255,.85); border-radius:19px;
+    box-shadow:0 22px 48px rgba(30,48,38,.26); padding:7px; display:none; }
+  .menu.open{ display:block; animation:menu-in .16s ease; }
+  @keyframes menu-in{ from{ opacity:0; transform:translateY(-5px) scale(.98);} to{ opacity:1; transform:none;} }
+  .menu button{ display:flex; align-items:center; gap:11px; width:100%; font:inherit;
+    font-size:15px; font-weight:500; text-align:left; background:none; border:0; cursor:pointer;
+    padding:12px; border-radius:12px; min-height:50px; color:var(--ink); }
+  .menu button:hover{ background:rgba(226,234,214,.65); }
+  .menu button:active{ background:var(--pine-soft); }
+  .menu button.danger{ color:var(--danger); }
+  .menu svg{ width:19px; height:19px; flex:0 0 auto; }
+
+  /* empty state */
+  .empty{ margin-top:16px; text-align:center; padding:44px 26px; border-radius:var(--r);
+    background:rgba(255,252,242,.72); border:1.5px dashed rgba(35,68,52,.26); backdrop-filter:blur(10px); }
+  .empty .big{ font-family:"Noto Serif TC",serif; font-size:20px; font-weight:700; margin:0 0 9px; color:#22392c; }
+  .empty p{ margin:0 auto 18px; font-size:14.5px; line-height:1.8; color:var(--ink-2); max-width:340px; }
+
+  /* howto */
+  .howto{ margin-top:30px; color:#edf0dc; border-radius:var(--r); padding:24px 22px;
+    background:
+      radial-gradient(420px 240px at 92% -10%, rgba(185,138,62,.34), rgba(185,138,62,0) 62%),
+      linear-gradient(160deg,#2e5540,#1f3d2d 68%);
+    box-shadow:0 20px 44px rgba(31,61,45,.34); }
+  .howto h2{ font-family:"Noto Serif TC",serif; font-size:19px; letter-spacing:.04em; margin:0 0 17px; color:#f8f4e4; }
+  .howto ol{ margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:15px; }
+  .howto li{ display:flex; gap:13px; font-size:14.5px; line-height:1.75; color:#dde5cd; }
+  .howto .n{ flex:0 0 auto; width:26px; height:26px; border-radius:50%; margin-top:1px;
+    border:1.5px solid rgba(243,229,195,.55); color:var(--gold-soft);
+    font-weight:900; font-size:13px; display:grid; place-items:center; }
+  .howto b{ color:#fff; }
+
+  /* ---- bottom nav ---- */
+  nav.bottom{ position:fixed; left:0; right:0; bottom:0; z-index:40;
+    padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
+    background:rgba(253,250,240,.88); backdrop-filter:blur(16px) saturate(1.2);
+    border-top:1px solid rgba(255,255,255,.7); box-shadow:0 -8px 28px rgba(35,68,52,.1); }
+  nav.bottom .inner{ max-width:540px; margin:0 auto; display:grid; grid-template-columns:repeat(4,1fr); }
+  nav.bottom button{ font:inherit; background:none; border:0; cursor:pointer; min-height:64px;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
+    font-size:13px; font-weight:700; letter-spacing:.05em; color:var(--ink-3); position:relative; }
+  nav.bottom button svg{ width:22px; height:22px; }
+  nav.bottom button:active{ background:rgba(226,234,214,.65); }
+  nav.bottom button.on{ color:var(--pine); font-weight:900; background:rgba(226,234,214,.55); }
+  nav.bottom button.on::before{ content:""; position:absolute; top:0; width:36px; height:3.5px;
+    border-radius:0 0 5px 5px; background:linear-gradient(90deg,var(--gold),var(--pine-2)); }
+  nav.bottom .badge{ position:absolute; top:8px; left:calc(50% + 4px); min-width:19px; height:19px;
+    padding:0 5px; border-radius:999px; background:#96650f; color:#fff;
+    font-size:11px; font-weight:900; display:grid; place-items:center;
+    box-shadow:0 3px 8px rgba(185,138,62,.45); }
+
+  /* ---- sheets ---- */
+  .scrim{ position:fixed; inset:0; z-index:50; background:rgba(28,44,35,.46);
+    backdrop-filter:blur(3px); opacity:0; pointer-events:none; transition:opacity .25s; }
+  .scrim.open{ opacity:1; pointer-events:auto; }
+  .sheet{ position:fixed; left:50%; bottom:0; z-index:51; width:100%; max-width:540px;
+    transform:translate(-50%,105%); visibility:hidden;
+    transition:transform .34s cubic-bezier(.32,.9,.35,1), visibility 0s .34s;
+    background:linear-gradient(180deg,#fffdf4,var(--cream)); border-radius:30px 30px 0 0;
+    max-height:92dvh; overflow-y:auto;
+    padding:12px 22px calc(24px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+    box-shadow:0 -18px 52px rgba(28,44,35,.34); }
+  .sheet.open{ transform:translate(-50%,0); visibility:visible; transition:transform .34s cubic-bezier(.32,.9,.35,1), visibility 0s; }
+  .grab{ width:46px; height:5px; border-radius:99px; background:rgba(35,68,52,.22); margin:4px auto 16px; }
+  .sheet h2{ font-family:"Noto Serif TC",serif; font-size:22px; letter-spacing:.03em; margin:0 0 7px; color:#22392c; }
+  .sheet .desc{ font-size:14.5px; color:var(--ink-2); line-height:1.75; margin:0 0 6px; }
+  .sheet .actions{ display:flex; gap:10px; margin-top:22px; }
+  .sheet .actions .btn{ flex:1; }
+  .day-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:9px; margin-top:6px; }
+  .day-opt{ font:inherit; cursor:pointer; border:1.5px solid var(--line); background:rgba(255,255,255,.85);
+    border-radius:17px; padding:12px 6px; min-height:64px; color:var(--ink); transition:all .15s; }
+  .day-opt .d{ display:block; font-weight:900; font-size:15px; }
+  .day-opt .t{ display:block; font-size:12.5px; color:var(--ink-2); margin-top:3px; line-height:1.5; }
+  .day-opt:active{ background:var(--pine-soft); }
+  .day-opt.on{ background:linear-gradient(160deg,var(--pine-2),var(--pine)); border-color:transparent; color:#f8f4e4;
+    box-shadow:0 8px 18px rgba(35,68,52,.3); }
+  .day-opt.on .t{ color:rgba(248,244,228,.94); }
+  .export-box{ width:100%; font-family:ui-monospace,"SF Mono",Menlo,monospace; font-size:13px;
+    line-height:1.8; background:rgba(255,255,255,.9); border:1.5px solid var(--line); border-radius:18px;
+    padding:16px; min-height:280px; max-height:46dvh; overflow-y:auto; white-space:pre-wrap;
+    word-break:break-word; color:var(--ink); }
+  .steps-mini{ display:flex; gap:8px; margin:16px 0 6px; }
+  .steps-mini span{ flex:1; text-align:center; font-size:13px; font-weight:700; color:var(--ink-2);
+    background:rgba(255,255,255,.72); border:1px solid var(--line); border-radius:14px; padding:10px 4px; line-height:1.55; }
+  .steps-mini b{ display:block; color:var(--pine); font-size:13.5px; }
+
+  /* toast */
+  .toast{ position:fixed; left:50%; bottom:calc(90px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+    transform:translate(-50%,16px); z-index:60; max-width:calc(100vw - 32px);
+    background:linear-gradient(160deg,#2c4a38,#22392c); color:#f4f1e0; border-radius:28px;
+    padding:8px 8px 8px 21px; display:none; align-items:center; gap:14px;
+    font-size:14px; font-weight:500; box-shadow:0 18px 42px rgba(28,44,35,.42); }
+  .toast.show{ display:flex; transform:translate(-50%,0); animation:toast-in .28s ease; }
+  @keyframes toast-in{ from{ opacity:0; transform:translate(-50%,16px);} to{ opacity:1; transform:translate(-50%,0);} }
+  .toast button{ font:inherit; font-weight:900; font-size:14px; color:#3a2c10; background:var(--gold-soft);
+    border:0; border-radius:999px; padding:10px 20px; min-height:44px; cursor:pointer; }
+  .toast.no-act{ padding-right:21px; }
+  #toast-msg{ overflow-wrap:anywhere; }
+  .toast.no-act button{ display:none; }
+
+  @media (min-width:760px){
+    h1{ font-size:46px; }
+    .wrap{ padding:0 24px; }
+    .sheet{ border-radius:30px; bottom:28px; }
+  }
+  @media (max-width:380px){
+    h1{ font-size:36px; }
+    .quick{ padding:20px 16px; }
+    .card{ padding:16px; }
+    .tile{ width:44px; height:44px; border-radius:15px; }
+  }
+  @media (hover:none){
+    .card:hover{ transform:none; }
+    .btn-pine:hover{ transform:none; }
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{ transition:none !important; animation:none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="bg" aria-hidden="true">
+  <svg viewBox="0 0 800 600" preserveAspectRatio="xMidYMax slice">
+    <circle cx="648" cy="86" r="46" fill="#f2d9a0" opacity=".55"/>
+    <circle cx="648" cy="86" r="78" fill="#f2d9a0" opacity=".18"/>
+    <path d="M-40 600 L70 330 Q105 235 150 330 L205 440 Q255 270 320 350 L395 450 Q455 215 525 320 L585 415 Q650 180 720 300 L840 470 L840 600 Z" fill="#bccca9" opacity=".42"/>
+    <path d="M-40 600 L45 430 Q95 320 160 430 L225 520 Q300 345 380 445 L455 535 Q535 360 620 455 L700 350 Q765 285 840 430 L840 600 Z" fill="#8fae87" opacity=".4"/>
+    <path d="M-40 600 L110 505 Q210 425 320 505 L430 565 Q560 460 700 520 L840 565 L840 600 Z" fill="#67876b" opacity=".42"/>
+    <path d="M-40 600 Q180 540 400 575 Q620 545 840 585 L840 600 Z" fill="#4c6d54" opacity=".4"/>
+  </svg>
+  <div class="fog" style="top:30%"></div>
+  <div class="fog f2" style="top:52%"></div>
+  <div class="fog f3" style="top:72%"></div>
+</div>
+
+<div class="wrap">
+  <header class="top">
+    <div class="crumb"><span>資料</span><span aria-hidden="true">›</span><b>想去倉庫</b>
+      <span class="trip-tag">HANOI 2027 · 1/2–1/7</span></div>
+    <h1>想去倉庫</h1>
+    <p class="sub">看到想去的店，先丟進倉庫，讓大家投票表態，不用現在排。收集完<b>整頁匯出</b>給 GPT／Muse，讓它看著行程和票數幫你排進去。</p>
+  </header>
+
+  <!-- quick add -->
+  <section class="quick" aria-label="新增地點">
+    <h2>存一個想去的地方</h2>
+    <p>在 Google Maps 按分享、複製連結，貼進來就好。<b>連結必填，名稱可以之後再補。</b></p>
+    <label class="f" for="q-link">Google Maps 連結 <span class="req">*必填</span></label>
+    <input type="url" id="q-link" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" aria-describedby="q-hint"
+      placeholder="貼上 https://maps.app.goo.gl/…" />
+    <div class="hint" id="q-hint" aria-live="polite">短連結、完整連結都可以。</div>
+    <label class="f" for="q-name">名稱 <span class="opt">選填，留空先顯示「未命名地點」</span></label>
+    <input type="text" id="q-name" placeholder="例：Bami Bread - Bánh Mì Hội An" />
+    <div class="f" id="q-cats-label">分類 <span class="opt">選填</span></div>
+    <div class="cat-chips" id="q-cats" role="group" aria-labelledby="q-cats-label"></div>
+    <label class="f" for="q-note">備註 <span class="opt">選填</span></label>
+    <input type="text" id="q-note" placeholder="例：朋友推薦、想吃早餐、要先訂位" />
+    <button class="btn btn-pine btn-block" id="q-save" type="button" style="margin-top:16px">存入倉庫</button>
+  </section>
+
+  <!-- list -->
+  <div class="toolbar">
+    <h2>倉庫裡的店</h2>
+    <span class="count" id="count"></span>
+    <button class="btn btn-pine export-all" id="export-all" type="button">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg>
+      整頁匯出
+    </button>
+  </div>
+  <div class="filters" id="filters" role="group" aria-label="依狀態篩選"></div>
+  <div class="sort-row">
+    <span class="sort-label" id="sort-label">排序</span>
+    <div class="cat-chips" id="sorts" role="group" aria-labelledby="sort-label"></div>
+  </div>
+  <div class="search">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <label class="sr-only" for="search">搜尋倉庫</label>
+    <input type="search" id="search" placeholder="搜尋名稱或備註" enterkeyhint="search" />
+  </div>
+  <div class="list" id="list"></div>
+  <div id="empty-slot"></div>
+
+  <section class="howto" aria-label="匯出後怎麼用">
+    <h2>匯出之後，怎麼排進行程？</h2>
+    <ol>
+      <li><span class="n">1</span><span>按<b>「整頁匯出」</b>，複製產生的文字——裡面已經包含目前行程、想去清單和一段寫好的 prompt。</span></li>
+      <li><span class="n">2</span><span>整段貼給 <b>ChatGPT 或 Muse</b>，它會依投票結果、餐別和動線把店排進適合的天與時段——想去票數高的優先，有人不想去的避開，並回傳完整行程。</span></li>
+      <li><span class="n">3</span><span>把回傳的行程貼回 app 的<b>「AI 行程匯入」</b>確認寫入，倉庫裡的店就會標成「已排入」。</span></li>
+    </ol>
+  </section>
+</div>
+
+<nav class="bottom" aria-label="主要分頁">
+  <div class="inner">
+    <button type="button" data-nav="行程">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>行程</button>
+    <button type="button" data-nav="資料" class="on" aria-current="page">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2Z"/><path d="M4 19a2 2 0 0 1 2-2h13"/></svg>資料
+      <span class="badge" id="nav-badge">5</span></button>
+    <button type="button" data-nav="分帳">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 3h14v18l-2.3-1.6L14.4 21l-2.4-1.6L9.6 21l-2.3-1.6L5 21Z"/><path d="M9 8h6M9 12h6"/></svg>分帳</button>
+    <button type="button" data-nav="更多">
+      <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>更多</button>
+  </div>
+</nav>
+
+<div class="scrim" id="scrim" aria-hidden="true"></div>
+
+<!-- edit sheet -->
+<section class="sheet" id="sheet-edit" role="dialog" inert aria-modal="true" aria-labelledby="edit-title">
+  <div class="grab"></div>
+  <h2 id="edit-title" tabindex="-1">編輯地點</h2>
+  <p class="desc">連結是定位的依據，不能留空；名稱和備註隨時可以補。</p>
+  <label class="f" for="e-link">Google Maps 連結 <span class="req">*必填</span></label>
+  <input type="url" id="e-link" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="e-hint" />
+  <div class="hint" id="e-hint" aria-live="polite"></div>
+  <label class="f" for="e-name">名稱 <span class="opt">選填</span></label>
+  <input type="text" id="e-name" placeholder="留空顯示「未命名地點」" />
+  <div class="f" id="e-cats-label">分類</div>
+  <div class="cat-chips" id="e-cats" role="group" aria-labelledby="e-cats-label"></div>
+  <label class="f" for="e-note">備註 <span class="opt">選填</span></label>
+  <input type="text" id="e-note" placeholder="例：想吃早餐、要先訂位" />
+  <div class="actions">
+    <button class="btn btn-ghost" type="button" data-close>取消</button>
+    <button class="btn btn-pine" type="button" id="e-save">儲存</button>
+  </div>
+</section>
+
+<!-- schedule sheet -->
+<section class="sheet" id="sheet-sched" role="dialog" inert aria-modal="true" aria-labelledby="sched-title">
+  <div class="grab"></div>
+  <h2 id="sched-title" tabindex="-1">加入行程</h2>
+  <p class="desc" id="sched-desc"></p>
+  <div class="f" id="sched-day-label">選一天</div>
+  <div class="day-grid" id="day-grid" role="group" aria-labelledby="sched-day-label"></div>
+  <div class="f" id="sched-time-label">時間</div>
+  <div class="cat-chips" id="time-chips" role="group" aria-labelledby="sched-time-label"></div>
+  <div style="margin-top:12px">
+    <input type="time" id="sched-time" aria-label="確切時間（選填）" />
+    <div class="hint">可以只選上午／中午／下午／晚上，也可以填確切時間（填了以確切時間為準）。</div>
+  </div>
+  <div class="actions">
+    <button class="btn btn-ghost" type="button" data-close>取消</button>
+    <button class="btn btn-pine" type="button" id="sched-save">加入這天</button>
+  </div>
+</section>
+
+<!-- export sheet -->
+<section class="sheet" id="sheet-export" role="dialog" inert aria-modal="true" aria-labelledby="export-title">
+  <div class="grab"></div>
+  <h2 id="export-title" tabindex="-1">匯出</h2>
+  <p class="desc" id="export-desc"></p>
+  <div class="steps-mini" id="export-steps">
+    <span><b>1 · 複製</b>下面整段文字</span>
+    <span><b>2 · 貼給 AI</b>GPT 或 Muse</span>
+    <span><b>3 · 貼回 app</b>AI 行程匯入</span>
+  </div>
+  <div class="export-box" id="export-box" tabindex="0" role="textbox" aria-readonly="true" aria-label="匯出內容預覽"></div>
+  <div class="actions">
+    <button class="btn btn-ghost" type="button" id="export-download">下載 .txt</button>
+    <button class="btn btn-pine" type="button" id="export-copy">複製全部</button>
+  </div>
+  <button class="btn btn-ghost btn-block" type="button" data-close style="margin-top:10px">關閉</button>
+</section>
+
+<div class="sr-only" id="vote-live" aria-live="polite"></div>
+<div class="toast" id="toast" role="status"><span id="toast-msg"></span><button type="button" id="toast-act">復原</button></div>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+
+  /* ---------- data (demo, in-memory only) ---------- */
+  var CATS = [
+    { key:"餐飲", bg:"linear-gradient(150deg,#f9e8d8,#f3d7bd)", fg:"#8f421a" },
+    { key:"咖啡", bg:"linear-gradient(150deg,#f0e6d2,#e2d0ae)", fg:"#6f4b23" },
+    { key:"景點", bg:"linear-gradient(150deg,#e0efe6,#c4dfd0)", fg:"#256150" },
+    { key:"購物", bg:"linear-gradient(150deg,#efe6f4,#dccdea)", fg:"#5d3f7d" },
+    { key:"住宿", bg:"linear-gradient(150deg,#e4e9f5,#c9d4ec)", fg:"#3a4a7d" },
+    { key:"其他", bg:"linear-gradient(150deg,#eeeee6,#dcdccf)", fg:"#4f574e" }
+  ];
+  var STATUS = { want:"想去", scheduled:"已排入", done:"已去過" };
+  var ME = "永明";
+  var MEMBERS = [
+    { name:"永明", short:"永", bg:"#234434" },
+    { name:"小安", short:"安", bg:"#8f421a" },
+    { name:"阿哲", short:"哲", bg:"#3a4a7d" },
+    { name:"Mia",  short:"M",  bg:"#5d3f7d" }
+  ];
+  var VOTE_OPTS = [
+    { key:"want", label:"想去" },
+    { key:"meh",  label:"普通" },
+    { key:"no",   label:"不想去" }
+  ];
+  var DAYS = [
+    { n:1, date:"1/2（六）", theme:"抵達河內 · 老城區",
+      items:["14:30 · 抵達河內機場","16:00 · 飯店入住（老城區）","18:30 · 還劍湖散步","19:30 · 晚餐（老城區）"] },
+    { n:2, date:"1/3（日）", theme:"河內市區",
+      items:["09:00 · 胡志明陵寢","11:00 · 文廟","13:00 · 午餐","15:00 · 火車街咖啡","19:00 · 晚餐"] },
+    { n:3, date:"1/4（一）", theme:"下龍灣遊輪",
+      items:["08:00 · 出發往下龍灣","12:30 · 登船午餐","15:00 · 驚訝洞","18:30 · 遊輪晚餐"] },
+    { n:4, date:"1/5（二）", theme:"下龍灣 → 河內",
+      items:["上午 · 遊輪早餐及上午活動，預計 10:30–11:30 下船","中午 · 分流交通：一人直接前往機場，其餘四人返回河內","下午 · 飯店入住、河內火車街 Trần Phú","15:20 · 前抵達機場建議給一位旅伴","18:20 · 一位旅伴搭機返程","晚上 · 晚餐、按摩或酒吧（自由選擇）"] },
+    { n:5, date:"1/6（三）", theme:"河內自由活動",
+      items:["上午 · 自由活動","中午 · 午餐","下午 · 同春市場、伴手禮","晚上 · 晚餐"] },
+    { n:6, date:"1/7（四）", theme:"返程",
+      items:["上午 · 早餐、退房","中午 · 前往機場","下午 · 搭機返程"] }
+  ];
+  function mapsSearch(q){ return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q); }
+  var seed = [
+    { id:1, name:"Bami Bread - Bánh Mì Hội An", cat:"餐飲", note:"會安法國麵包，朋友大推，想排早餐或下午茶。",
+      link:"https://maps.app.goo.gl/ni8uTgZXSpjce3Da7", status:"want", addedAt:"2026-12-29T21:14:00+08:00", sched:null,
+      votes:{ "永明":"want", "小安":"want", "阿哲":"want", "Mia":"meh" } },
+    { id:2, name:"Phở 10 Lý Quốc Sư", cat:"餐飲", note:"河粉名店，聽說要排隊，避開正餐尖峰。",
+      link:mapsSearch("Phở 10 Lý Quốc Sư Hanoi"), status:"want", addedAt:"2026-12-28T12:40:00+08:00", sched:null,
+      votes:{ "小安":"want", "Mia":"want", "阿哲":"meh" } },
+    { id:3, name:"giao mùa", cat:"餐飲", note:"米其林推薦的越南菜，想訂一餐正式的。",
+      link:mapsSearch("giao mùa restaurant Hanoi"), status:"scheduled", addedAt:"2026-12-24T19:05:00+08:00", sched:{ day:5, time:"晚上" },
+      votes:{ "永明":"want", "小安":"want", "阿哲":"want", "Mia":"want" } },
+    { id:4, name:"Bánh Mì 25", cat:"餐飲", note:"老城區法國麵包，適合當早餐外帶。",
+      link:mapsSearch("Bánh Mì 25 Hanoi"), status:"want", addedAt:"2026-12-26T08:32:00+08:00", sched:null,
+      votes:{ "阿哲":"want", "Mia":"meh" } },
+    { id:5, name:"Cà Phê Trứng 蛋咖啡", cat:"咖啡", note:"想試傳說中的蛋咖啡，下午找空檔坐一下。",
+      link:mapsSearch("Cafe Giang egg coffee Hanoi"), status:"want", addedAt:"2026-12-27T16:20:00+08:00", sched:null,
+      votes:{ "小安":"want", "Mia":"want", "阿哲":"no" } },
+    { id:6, name:"", cat:"其他", note:"滑手機看到先存的，之後再補名稱。",
+      link:mapsSearch("Cao Lau Hoi An"), status:"want", addedAt:"2026-12-22T23:51:00+08:00", sched:null, votes:{} }
+  ];
+  var items = seed.map(function(s){ return JSON.parse(JSON.stringify(s)); });
+  var nextId = 100;
+  var filter = "all";
+  var sortMode = "new";
+  var query = "";
+
+  /* ---------- helpers ---------- */
+  function esc(s){ return String(s||"").replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  function catOf(key){ for (var i=0;i<CATS.length;i++) if (CATS[i].key===key) return CATS[i]; return CATS[5]; }
+  function displayName(it){ return it.name.trim() ? it.name.trim() : "未命名地點"; }
+  function normLink(l){ return l.trim().replace(/\/+$/,"").toLowerCase(); }
+  function validLink(l){
+    l = l.trim();
+    if (!l) return "empty";
+    var ok = /^https?:\/\/\S+$/i.test(l) &&
+      /(maps\.app\.goo\.gl|goo\.gl\/maps|google\.[a-z.]+\/maps|maps\.google\.)/i.test(l);
+    return ok ? "ok" : "bad";
+  }
+  function shortLink(l){
+    try {
+      var u = new URL(l);
+      if (u.pathname.indexOf("/maps/search") === 0) return "google.com/maps/…";
+      var s = u.hostname + (u.pathname.length>1 ? u.pathname : "");
+      return s.length > 30 ? s.slice(0, 29) + "…" : s;
+    } catch(e){ return l; }
+  }
+  function votersOf(it, key){
+    var v = it.votes || {};
+    return MEMBERS.filter(function(m){ return v[m.name] === key; });
+  }
+  function voteCount(it, key){ return votersOf(it, key).length; }
+  function voteTotal(it){
+    return VOTE_OPTS.reduce(function(n, o){ return n + voteCount(it, o.key); }, 0);
+  }
+  function myVote(it){ return (it.votes || {})[ME] || null; }
+  function voteLabel(key){
+    for (var i=0;i<VOTE_OPTS.length;i++) if (VOTE_OPTS[i].key === key) return VOTE_OPTS[i].label;
+    return key;
+  }
+  function addedTime(it){
+    var t = Date.parse(it.addedAt || "");
+    return isNaN(t) ? 0 : t;
+  }
+  function addedLabel(it){
+    var t = addedTime(it);
+    if (!t) return "";
+    if (Date.now() - t < 5 * 60 * 1000) return "剛剛加入";
+    var d = new Date(t);
+    return (d.getMonth() + 1) + "/" + d.getDate() + " 加入";
+  }
+  function voteSummaryText(it){
+    if (!voteTotal(it)) return "還沒人投";
+    return VOTE_OPTS.map(function(o){ return o.label + " " + voteCount(it, o.key); }).join(" · ");
+  }
+  function voteExportText(it){
+    if (!voteTotal(it)) return "投票：還沒人投";
+    return "投票：" + VOTE_OPTS.map(function(o){
+      var vs = votersOf(it, o.key);
+      return o.label + vs.length + "票" +
+        (vs.length ? "（" + vs.map(function(m){ return m.name; }).join("、") + "）" : "");
+    }).join("、");
+  }
+  var ICONS = {
+    "餐飲":'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 3v8M4.5 3v4a2.5 2.5 0 0 0 5 0V3M7 11v10M17 3c-1.7 1.2-2.5 3.4-2.5 5.5 0 1.9 1 3 2.5 3V21M17 3v18"/></svg>',
+    "咖啡":'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h13v6a5 5 0 0 1-5 5h-3a5 5 0 0 1-5-5Z"/><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17M7.5 5.5c0-1 .8-1.2.8-2.2M11.5 5.5c0-1 .8-1.2.8-2.2"/></svg>',
+    "景點":'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11Z"/><circle cx="12" cy="10" r="2.8"/></svg>',
+    "購物":'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 12H6.2Z"/><path d="M8.5 10V6.5a3.5 3.5 0 0 1 7 0V10"/></svg>',
+    "住宿":'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 18v-8M3 14h18v4M3 16h18"/><circle cx="7.5" cy="11.5" r="2"/><path d="M11 14v-1.5A1.5 1.5 0 0 1 12.5 11H21v3"/></svg>',
+    "其他":'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-6-4.5L6 21Z"/></svg>'
+  };
+  var MI = {
+    edit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1 1-4Z"/></svg>',
+    sched:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M12 13v6M9 16h6"/></svg>',
+    export:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg>',
+    done:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 12.5 5 5 10-11"/></svg>',
+    back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h11a5 5 0 0 1 0 10h-3"/><path d="m8 6-4 4 4 4"/></svg>',
+    del:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/></svg>'
+  };
+
+  /* ---------- toast ---------- */
+  var toastTimer = null;
+  function toast(msg, actionLabel, onAction){
+    var t = $("toast");
+    $("toast-msg").textContent = msg;
+    var btn = $("toast-act");
+    if (actionLabel){
+      t.classList.remove("no-act"); btn.textContent = actionLabel;
+      btn.onclick = function(){ hideToast(); if (onAction) onAction(); };
+    } else { t.classList.add("no-act"); btn.onclick = null; }
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, actionLabel ? 7000 : 3200);
+  }
+  function hideToast(){ $("toast").classList.remove("show"); clearTimeout(toastTimer); }
+
+  /* ---------- sheets ---------- */
+  var openSheetEl = null, sheetReturnFocus = null;
+  function openSheet(el){
+    var opener = document.activeElement;
+    closeSheets(false);
+    sheetReturnFocus = (opener && opener !== document.body) ? opener : null;
+    openSheetEl = el;
+    $("scrim").classList.add("open");
+    el.removeAttribute("inert");
+    el.classList.add("open");
+    var h = el.querySelector("h2[tabindex]");
+    if (h) h.focus({ preventScroll:true });
+  }
+  function closeSheets(restoreFocus){
+    $("scrim").classList.remove("open");
+    ["sheet-edit","sheet-sched","sheet-export"].forEach(function(id){
+      $(id).classList.remove("open"); $(id).setAttribute("inert","");
+    });
+    openSheetEl = null;
+    if (restoreFocus !== false && sheetReturnFocus &&
+        document.contains(sheetReturnFocus)) sheetReturnFocus.focus({ preventScroll:true });
+    sheetReturnFocus = null;
+  }
+  /* keep the focused field visible above the phone keyboard inside sheets */
+  document.querySelectorAll(".sheet input").forEach(function(inp){
+    inp.addEventListener("focus", function(){
+      setTimeout(function(){ inp.scrollIntoView({ block:"center", behavior:"smooth" }); }, 320);
+    });
+  });
+  $("scrim").addEventListener("click", closeSheets);
+  document.querySelectorAll("[data-close]").forEach(function(b){
+    b.addEventListener("click", closeSheets);
+  });
+  document.addEventListener("keydown", function(e){
+    if (e.key === "Escape"){ closeSheets(); closeMenus(); }
+  });
+
+  /* ---------- category chips ---------- */
+  function buildCatChips(el, get, set){
+    el.innerHTML = "";
+    CATS.forEach(function(c){
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "chip" + (get()===c.key ? " on" : "");
+      b.setAttribute("aria-pressed", get()===c.key ? "true" : "false");
+      b.textContent = c.key;
+      b.addEventListener("click", function(){ set(c.key); buildCatChips(el, get, set); });
+      el.appendChild(b);
+    });
+  }
+
+  /* ---------- quick add ---------- */
+  var qCat = "餐飲";
+  buildCatChips($("q-cats"), function(){ return qCat; }, function(v){ qCat = v; });
+  function linkError(input, hint, val){
+    var st = validLink(val);
+    if (st === "ok"){ input.classList.remove("err"); input.removeAttribute("aria-invalid"); hint.className = "hint"; hint.textContent = ""; return true; }
+    input.classList.add("err"); input.setAttribute("aria-invalid","true"); hint.className = "hint bad";
+    hint.textContent = st === "empty"
+      ? "連結是必填的——在 Google Maps 分享複製連結，貼進來就好。"
+      : "這看起來不是 Google Maps 連結，請貼 maps.app.goo.gl 或 google.com/maps 的連結。";
+    input.focus();
+    return false;
+  }
+  function findDuplicate(link, exceptId){
+    var n = normLink(link);
+    for (var i=0;i<items.length;i++)
+      if (items[i].id !== exceptId && normLink(items[i].link) === n) return items[i];
+    return null;
+  }
+  function flashCard(id){
+    filter = "all"; query = ""; $("search").value = "";
+    render();
+    var el = document.querySelector('[data-card="' + id + '"]');
+    if (el){
+      el.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block:"center" });
+      el.classList.add("flash");
+      setTimeout(function(){ el.classList.remove("flash"); }, 2200);
+    }
+  }
+  var saving = false;
+  function lockSave(btn, busyLabel, doneLabel){
+    saving = true; btn.disabled = true; btn.textContent = busyLabel;
+    setTimeout(function(){ saving = false; btn.disabled = false; btn.textContent = doneLabel; }, 700);
+  }
+  $("q-save").addEventListener("click", function(){
+    if (saving) return;
+    var link = $("q-link").value;
+    if (!linkError($("q-link"), $("q-hint"), link)) return;
+    var dup = findDuplicate(link, null);
+    if (dup){
+      toast("這個連結已經在倉庫裡了：" + displayName(dup));
+      flashCard(dup.id);
+      return;
+    }
+    var it = { id: nextId++, name: $("q-name").value.trim(), cat: qCat,
+      note: $("q-note").value.trim(), link: link.trim(), status:"want", sched:null, votes:{},
+      addedAt: new Date().toISOString() };
+    items.unshift(it);
+    $("q-link").value = ""; $("q-name").value = ""; $("q-note").value = "";
+    $("q-hint").className = "hint"; $("q-hint").textContent = "短連結、完整連結都可以。";
+    filter = "all"; render();
+    lockSave($("q-save"), "存入中…", "存入倉庫");
+    toast("已存入倉庫：" + displayName(it));
+    flashCard(it.id);
+  });
+  function clearLinkError(input, hint, fallback){
+    input.addEventListener("input", function(){
+      if (!input.classList.contains("err")) return;
+      input.classList.remove("err"); input.removeAttribute("aria-invalid");
+      hint.className = "hint"; hint.textContent = fallback;
+    });
+  }
+  clearLinkError($("q-link"), $("q-hint"), "短連結、完整連結都可以。");
+  clearLinkError($("e-link"), $("e-hint"), "");
+  $("q-link").addEventListener("keydown", function(e){
+    if (e.key === "Enter"){ e.preventDefault(); $("q-save").click(); }
+  });
+
+  /* ---------- filters & search ---------- */
+  var FILTERS = [
+    { key:"all", label:"全部" }, { key:"want", label:"想去" },
+    { key:"scheduled", label:"已排入" }, { key:"done", label:"已去過" }
+  ];
+  function renderFilters(){
+    var el = $("filters"); el.innerHTML = "";
+    FILTERS.forEach(function(f){
+      var n = f.key === "all" ? items.length
+        : items.filter(function(i){ return i.status === f.key; }).length;
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "chip" + (filter===f.key ? " on" : "");
+      b.setAttribute("aria-pressed", filter===f.key ? "true" : "false");
+      b.textContent = f.label + " " + n;
+      b.addEventListener("click", function(){ filter = f.key; render(); });
+      el.appendChild(b);
+    });
+  }
+  var SORTS = [
+    { key:"new",  label:"新增時間",   desc:"依新增時間排序，最新加入的在最上面" },
+    { key:"name", label:"名稱 A→Z",  desc:"依名稱字母順序排序，未命名地點排最後" },
+    { key:"want", label:"最多人想去", desc:"依想去票數排序，票數多的在最上面" }
+  ];
+  function renderSorts(){
+    var el = $("sorts"); el.innerHTML = "";
+    SORTS.forEach(function(so){
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "chip" + (sortMode===so.key ? " on" : "");
+      b.setAttribute("aria-pressed", sortMode===so.key ? "true" : "false");
+      b.setAttribute("aria-label", so.desc);
+      b.title = so.desc;
+      b.textContent = so.label;
+      b.addEventListener("click", function(){
+        sortMode = so.key; render();
+        $("vote-live").textContent = so.desc;
+        var again = $("sorts").querySelectorAll(".chip")[SORTS.indexOf(so)];
+        if (again) again.focus({ preventScroll:true });
+      });
+      el.appendChild(b);
+    });
+  }
+  $("search").addEventListener("input", function(){ query = this.value.trim().toLowerCase(); render(); });
+
+  /* ---------- list ---------- */
+  function visibleItems(){
+    var vis = items.filter(function(it){
+      if (filter !== "all" && it.status !== filter) return false;
+      if (query){
+        var hay = (it.name + " " + it.note + " " + it.cat).toLowerCase();
+        if (hay.indexOf(query) === -1) return false;
+      }
+      return true;
+    });
+    return vis.slice().sort(function(a, b){
+      var byNew = (addedTime(b) - addedTime(a)) ||
+                  (items.indexOf(a) - items.indexOf(b));
+      if (sortMode === "name"){
+        var an = a.name.trim(), bn = b.name.trim();
+        if (!an && !bn) return byNew;
+        if (!an) return 1;   /* 未命名地點排最後 */
+        if (!bn) return -1;
+        return an.localeCompare(bn, "zh-Hant", { numeric:true, sensitivity:"base" }) || byNew;
+      }
+      if (sortMode === "want"){
+        return (voteCount(b,"want") - voteCount(a,"want")) ||
+               (voteCount(a,"no") - voteCount(b,"no")) ||
+               byNew;
+      }
+      return byNew; /* 新增時間：最新在前 */
+    });
+  }
+  function closeMenus(){
+    document.querySelectorAll(".menu.open").forEach(function(m){ m.classList.remove("open"); });
+    document.querySelectorAll(".card.menu-open").forEach(function(c){ c.classList.remove("menu-open"); });
+    document.querySelectorAll(".dots[aria-expanded='true']").forEach(function(d){
+      d.setAttribute("aria-expanded","false");
+    });
+  }
+  document.addEventListener("click", function(e){
+    if (!e.target.closest(".menu") && !e.target.closest(".dots")) closeMenus();
+  });
+
+  /* inline rename: click the card name, Enter/blur saves, Esc cancels,
+     clearing the name falls back to 「未命名地點」 */
+  function startInlineEdit(it, nameEl){
+    if (!nameEl || !nameEl.parentNode) return;
+    var input = document.createElement("input");
+    input.type = "text";
+    input.className = "inline-name-input";
+    input.value = it.name || "";
+    input.placeholder = "未命名地點";
+    input.setAttribute("aria-label", "修改名稱，Enter 儲存，Esc 取消");
+    nameEl.replaceWith(input);
+    input.focus();
+    input.select();
+    var done = false;
+    function finish(save, refocus){
+      if (done) return;
+      done = true;
+      if (save) it.name = input.value.trim();
+      render();
+      if (refocus){
+        var next = document.querySelector('[data-card="' + it.id + '"] .card-name');
+        if (next) next.focus();
+      }
+    }
+    input.addEventListener("click", function(e){ e.stopPropagation(); });
+    input.addEventListener("keydown", function(e){
+      if (e.key === "Enter"){ e.preventDefault(); finish(true, true); }
+      else if (e.key === "Escape"){ e.preventDefault(); e.stopPropagation(); finish(false, true); }
+    });
+    input.addEventListener("blur", function(){ finish(true, false); });
+  }
+
+  function voteHtml(it){
+    var mine = myVote(it);
+    var btns = VOTE_OPTS.map(function(o){
+      var vs = votersOf(it, o.key);
+      var on = mine === o.key;
+      var avatars = vs.length
+        ? vs.map(function(m){
+            return '<span class="avatar" style="background:' + m.bg + '" title="' + esc(m.name) + '">' + esc(m.short) + "</span>";
+          }).join("")
+        : '<span class="vote-none">尚無</span>';
+      var aria = "投「" + o.label + "」，目前 " + vs.length + " 票" +
+        (vs.length ? "：" + vs.map(function(m){ return m.name; }).join("、") : "") +
+        (on ? "。你已投這一項，再點一次取消" : "");
+      return '<button type="button" class="vote-btn' + (on ? " on" : "") + '" data-vote="' + o.key + '"' +
+        ' aria-pressed="' + (on ? "true" : "false") + '" aria-label="' + esc(aria) + '">' +
+        '<span class="vote-btn-top">' +
+          (on ? '<span class="vote-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 12.5 5 5 10-11"/></svg></span>' : "") +
+          esc(o.label) + '<span class="vote-num">' + vs.length + ' 票</span></span>' +
+        '<span class="vote-avatars" aria-hidden="true">' + avatars + "</span>" +
+      "</button>";
+    }).join("");
+    var mineLine = mine
+      ? "你投了<b>「" + voteLabel(mine) + "」</b>，點其他選項改票，再點一次取消。"
+      : "你還沒投，點一個表態，大家都看得到。";
+    return '<div class="vote">' +
+      '<div class="vote-head"><span class="vote-title">大家想不想去？</span>' +
+      '<span class="vote-summary">' + esc(voteSummaryText(it)) + "</span></div>" +
+      '<div class="vote-btns" role="group" aria-label="' + esc(displayName(it)) + ' 的投票">' + btns + "</div>" +
+      '<div class="vote-mine">' + mineLine + "</div>" +
+    "</div>";
+  }
+
+  function render(){
+    renderFilters();
+    renderSorts();
+    var want = items.filter(function(i){ return i.status==="want"; }).length;
+    $("count").textContent = "共 " + items.length + " 個 · 想去 " + want + " 個";
+    $("nav-badge").textContent = want;
+    $("nav-badge").style.display = want ? "grid" : "none";
+
+    var list = $("list"); list.innerHTML = "";
+    var vis = visibleItems();
+    vis.forEach(function(it){
+      var c = catOf(it.cat);
+      var card = document.createElement("article");
+      card.className = "card"; card.setAttribute("data-card", it.id);
+      var schedHtml = (it.status === "scheduled" && it.sched)
+        ? '<div class="sched-line">已排入 Day ' + it.sched.day + " · " +
+          DAYS[it.sched.day-1].date + " · " + esc(it.sched.time) + "</div>" : "";
+      card.innerHTML =
+        '<div class="card-top">' +
+          '<div class="tile" style="background:' + c.bg + ';color:' + c.fg + '">' + ICONS[it.cat] + "</div>" +
+          '<div class="card-main">' +
+            '<h3 class="card-name' + (it.name.trim() ? "" : " unnamed") + '" tabindex="0" role="button"' +
+              ' title="點按修改名稱" aria-label="修改名稱：' + esc(displayName(it)) + '">' +
+              esc(displayName(it)) +
+              '<span class="name-pencil" aria-hidden="true">' +
+                '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1 1-4Z"/></svg>' +
+              "</span></h3>" +
+            (it.note ? '<p class="card-note">' + esc(it.note) + "</p>" : "") +
+          "</div>" +
+          '<button class="dots" type="button" aria-label="' + esc(displayName(it)) + ' 的更多操作" aria-haspopup="menu" aria-expanded="false">' +
+            '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="19" r="1.9"/></svg>' +
+          "</button>" +
+        "</div>" +
+        '<div class="tags">' +
+          '<span class="tag" style="background:' + c.bg + ';color:' + c.fg + '">' + esc(it.cat) + "</span>" +
+          '<span class="tag tag-status-' + it.status + '">' + STATUS[it.status] + "</span>" +
+          (voteCount(it,"want") >= 3
+            ? '<span class="tag tag-vote">大家想去 · ' + voteCount(it,"want") + " 票</span>" : "") +
+          (addedLabel(it) ? '<span class="added">' + esc(addedLabel(it)) + "</span>" : "") +
+        "</div>" + schedHtml + voteHtml(it) +
+        '<div class="card-foot">' +
+          '<span class="link-text">' + esc(shortLink(it.link)) + "</span>" +
+          '<a class="maps-btn" href="' + esc(it.link) + '" target="_blank" rel="noopener">' +
+            '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11Z"/><circle cx="12" cy="10" r="2.8"/></svg>' +
+            "在 Maps 開啟</a>" +
+        "</div>" +
+        '<div class="menu" role="menu">' +
+          '<button type="button" role="menuitem" data-act="edit">' + MI.edit + "編輯</button>" +
+          '<button type="button" role="menuitem" data-act="sched">' + MI.sched +
+            (it.status === "scheduled" ? "改排到其他天" : "加入行程") + "</button>" +
+          '<button type="button" role="menuitem" data-act="export">' + MI.export + "匯出這一張</button>" +
+          (it.status === "done"
+            ? '<button type="button" role="menuitem" data-act="unwant">' + MI.back + "回到想去</button>"
+            : '<button type="button" role="menuitem" data-act="done">' + MI.done + "標記已去過</button>") +
+          '<button type="button" role="menuitem" data-act="del" class="danger">' + MI.del + "刪除</button>" +
+        "</div>";
+
+      var nameEl = card.querySelector(".card-name");
+      nameEl.addEventListener("click", function(e){
+        e.stopPropagation(); closeMenus(); startInlineEdit(it, nameEl);
+      });
+      nameEl.addEventListener("keydown", function(e){
+        if (e.key === "Enter" || e.key === " "){
+          e.preventDefault(); closeMenus(); startInlineEdit(it, nameEl);
+        }
+      });
+      var dotsBtn = card.querySelector(".dots");
+      dotsBtn.addEventListener("click", function(e){
+        e.stopPropagation();
+        var menu = card.querySelector(".menu");
+        var was = menu.classList.contains("open");
+        closeMenus();
+        if (!was){
+          menu.classList.add("open"); card.classList.add("menu-open");
+          dotsBtn.setAttribute("aria-expanded","true");
+          if (e.detail === 0){ /* opened by keyboard: move into the menu */
+            var first = menu.querySelector("button"); if (first) first.focus();
+          }
+        }
+      });
+      card.querySelector(".menu").addEventListener("keydown", function(e){
+        var btns = Array.prototype.slice.call(this.querySelectorAll("button"));
+        var i = btns.indexOf(document.activeElement);
+        if (e.key === "ArrowDown"){ e.preventDefault(); btns[(i+1) % btns.length].focus(); }
+        else if (e.key === "ArrowUp"){ e.preventDefault(); btns[(i-1+btns.length) % btns.length].focus(); }
+        else if (e.key === "Home"){ e.preventDefault(); btns[0].focus(); }
+        else if (e.key === "End"){ e.preventDefault(); btns[btns.length-1].focus(); }
+        else if (e.key === "Tab"){ closeMenus(); }
+      });
+      card.querySelectorAll(".menu button").forEach(function(b){
+        b.addEventListener("click", function(){
+          closeMenus();
+          var act = b.getAttribute("data-act");
+          if (act === "edit") openEdit(it);
+          else if (act === "sched") openSched(it);
+          else if (act === "export") openExportSingle(it);
+          else if (act === "done"){ it.status = "done"; render(); toast("已標記去過：" + displayName(it)); }
+          else if (act === "unwant"){ it.status = "want"; it.sched = null; render(); toast("已回到想去：" + displayName(it)); }
+          else if (act === "del") deleteItem(it);
+        });
+      });
+      card.querySelectorAll(".vote-btn").forEach(function(b){
+        b.addEventListener("click", function(e){
+          e.stopPropagation(); closeMenus();
+          var key = b.getAttribute("data-vote");
+          if (!it.votes) it.votes = {};
+          var cancelled = it.votes[ME] === key;
+          if (cancelled) delete it.votes[ME]; else it.votes[ME] = key;
+          render();
+          var again = document.querySelector(
+            '[data-card="' + it.id + '"] .vote-btn[data-vote="' + key + '"]');
+          if (again) again.focus({ preventScroll:true });
+          $("vote-live").textContent = cancelled
+            ? "已取消你對「" + displayName(it) + "」的投票，目前" + voteSummaryText(it)
+            : "你投了「" + voteLabel(key) + "」：" + displayName(it) + "，目前" + voteSummaryText(it);
+        });
+      });
+      list.appendChild(card);
+    });
+
+    var slot = $("empty-slot");
+    if (!vis.length){
+      var title, body, btn = "";
+      if (!items.length){
+        title = "倉庫是空的";
+        body = "在 Google Maps 看到想去的店，按分享複製連結，貼到上面就存好了。名稱之後再補也沒關係。";
+        btn = '<button class="btn btn-pine" type="button" id="empty-restore">還原示範資料</button>';
+      } else if (query){
+        title = "找不到符合的店";
+        body = "沒有名稱或備註包含「" + esc(query) + "」的地點，換個關鍵字試試。";
+        btn = '<button class="btn btn-pine" type="button" id="empty-clear">清除搜尋，看全部</button>';
+      } else {
+        title = "這個狀態還沒有店";
+        body = filter === "done" ? "去過的店會出現在這裡，之後可以回顧這一趟去了哪些地方。"
+          : filter === "scheduled" ? "從卡片右上角的選單選「加入行程」，或整頁匯出給 AI 排，排好的店會出現在這裡。"
+          : "想去的店都排進去了，可以再存新的。";
+        btn = '<button class="btn btn-pine" type="button" id="empty-all">看全部地點</button>';
+      }
+      slot.innerHTML = '<div class="empty"><p class="big">' + title + "</p><p>" + body + "</p>" + btn + "</div>";
+      var cb = $("empty-clear") || $("empty-all");
+      if (cb) cb.addEventListener("click", function(){
+        query = ""; $("search").value = ""; filter = "all"; render();
+      });
+      var rb = $("empty-restore");
+      if (rb) rb.addEventListener("click", function(){
+        items = seed.map(function(s){ return JSON.parse(JSON.stringify(s)); });
+        filter = "all"; render(); toast("示範資料已還原");
+      });
+    } else slot.innerHTML = "";
+
+    /* keep the export preview pre-filled so preview/copy/download always match */
+    if (!$("sheet-export").classList.contains("open") && items.length){
+      $("export-title").textContent = "整頁匯出";
+      $("export-desc").textContent =
+        "目前行程（六天）＋想去清單與投票結果（" + items.length + " 個）＋一段寫好的 prompt，已經組好在下面。複製整段貼給 ChatGPT 或 Muse，它排好回傳後，再貼回 app 的「AI 行程匯入」。";
+      $("export-steps").style.display = "flex";
+      exportText = buildAllExport();
+      exportName = "HANOI-2027-想去倉庫匯出.txt";
+      $("export-box").textContent = exportText;
+    }
+  }
+
+  function deleteItem(it){
+    var idx = items.indexOf(it);
+    items.splice(idx, 1);
+    render();
+    toast("已刪除：" + displayName(it), "復原", function(){
+      items.splice(Math.min(idx, items.length), 0, it);
+      render();
+    });
+  }
+
+  /* ---------- edit ---------- */
+  var editing = null, eCat = "餐飲";
+  function openEdit(it){
+    editing = it; eCat = it.cat;
+    $("edit-title").textContent = "編輯：" + displayName(it);
+    $("e-link").value = it.link;
+    $("e-link").classList.remove("err"); $("e-link").removeAttribute("aria-invalid");
+    $("e-hint").className = "hint"; $("e-hint").textContent = "";
+    $("e-name").value = it.name;
+    $("e-note").value = it.note;
+    buildCatChips($("e-cats"), function(){ return eCat; }, function(v){ eCat = v; });
+    openSheet($("sheet-edit"));
+  }
+  $("e-save").addEventListener("click", function(){
+    if (!editing || saving) return;
+    var link = $("e-link").value;
+    if (!linkError($("e-link"), $("e-hint"), link)) return;
+    var dup = findDuplicate(link, editing.id);
+    if (dup){
+      $("e-link").classList.add("err"); $("e-link").setAttribute("aria-invalid","true");
+      $("e-hint").className = "hint bad";
+      $("e-hint").textContent = "這個連結已經存在於「" + displayName(dup) + "」，不能重複存。";
+      return;
+    }
+    editing.link = link.trim();
+    editing.name = $("e-name").value.trim();
+    editing.note = $("e-note").value.trim();
+    editing.cat = eCat;
+    lockSave($("e-save"), "儲存中…", "儲存");
+    closeSheets(false); render();
+    var savedName = document.querySelector('[data-card="' + editing.id + '"] .card-name');
+    if (savedName) savedName.focus({ preventScroll:true });
+    toast("已儲存：" + displayName(editing));
+  });
+
+  /* ---------- schedule ---------- */
+  var schedItem = null, schedDay = null, schedFuzzy = "中午";
+  var FUZZY = ["上午","中午","下午","傍晚","晚上"];
+  function openSched(it){
+    schedItem = it;
+    schedDay = it.sched ? it.sched.day : null;
+    schedFuzzy = (it.sched && FUZZY.indexOf(it.sched.time) > -1) ? it.sched.time : "中午";
+    $("sched-time").value = (it.sched && /^\d{2}:\d{2}$/.test(it.sched.time)) ? it.sched.time : "";
+    $("sched-desc").textContent = "把「" + displayName(it) + "」排進哪一天？存好後卡片會標成「已排入」，整頁匯出時 AI 不會重複排它。";
+    var grid = $("day-grid"); grid.innerHTML = "";
+    DAYS.forEach(function(d){
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "day-opt" + (schedDay === d.n ? " on" : "");
+      b.setAttribute("aria-pressed", schedDay === d.n ? "true" : "false");
+      b.innerHTML = '<span class="d">Day ' + d.n + '</span><span class="t">' + d.date + "<br>" + esc(d.theme) + "</span>";
+      b.addEventListener("click", function(){
+        schedDay = d.n;
+        grid.querySelectorAll(".day-opt").forEach(function(x){ x.classList.remove("on"); x.setAttribute("aria-pressed","false"); });
+        b.classList.add("on"); b.setAttribute("aria-pressed","true");
+      });
+      grid.appendChild(b);
+    });
+    buildFuzzy();
+    openSheet($("sheet-sched"));
+  }
+  function buildFuzzy(){
+    var el = $("time-chips"); el.innerHTML = "";
+    FUZZY.forEach(function(f){
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "chip" + (schedFuzzy === f ? " on" : "");
+      b.setAttribute("aria-pressed", schedFuzzy === f ? "true" : "false");
+      b.textContent = f;
+      b.addEventListener("click", function(){ schedFuzzy = f; $("sched-time").value = ""; buildFuzzy(); });
+      el.appendChild(b);
+    });
+  }
+  $("sched-save").addEventListener("click", function(){
+    if (!schedItem || saving) return;
+    if (!schedDay){ toast("先選一天，再按加入"); return; }
+    var exact = $("sched-time").value;
+    schedItem.sched = { day: schedDay, time: exact || schedFuzzy };
+    schedItem.status = "scheduled";
+    lockSave($("sched-save"), "加入中…", "加入這天");
+    closeSheets(false); render();
+    var schedName = document.querySelector('[data-card="' + schedItem.id + '"] .card-name');
+    if (schedName) schedName.focus({ preventScroll:true });
+    toast("已排入 Day " + schedDay + " · " + schedItem.sched.time + "：" + displayName(schedItem));
+  });
+
+  /* ---------- export ---------- */
+  var exportText = "", exportName = "想去倉庫匯出.txt";
+  function itemLine(it, i){
+    var parts = [(i+1) + ". " + displayName(it) + "（" + it.cat + "）"];
+    if (it.note) parts.push(it.note);
+    if (it.status === "scheduled" && it.sched)
+      parts.push("已排入 Day " + it.sched.day + " " + it.sched.time + "，不要重複排");
+    if (it.status === "done") parts.push("已去過，不用排");
+    parts.push(voteExportText(it));
+    parts.push(it.link);
+    return parts.join(" · ");
+  }
+  function buildAllExport(){
+    var lines = [];
+    lines.push("這是我旅行 app 匯出的行程和想去清單，請幫我把【想去清單】裡還沒排的店，排進【目前行程】適合的天和時段。");
+    lines.push("");
+    lines.push("規則：");
+    lines.push("- 依餐別和動線安排：餐廳排用餐時段、咖啡排下午，同一區的店盡量排同一天，移動時間要合理。");
+    lines.push("- 避開既有行程，不要和已排好的項目撞時間；標「已排入」的不要重複排。");
+    lines.push("- 依投票排優先序：想去票數高的優先排進去；有人投「不想去」的先避開或排最後，並在回覆說明取捨；還沒人投的照動線判斷即可。");
+    lines.push("- 保持原本格式一字不改：每天一行「Day N · 日期 · 主題」，每項「時間 · 名稱 · 地點 · Maps 連結」。");
+    lines.push("- 每個新增項目保留它的 Maps 連結。");
+    lines.push("- 排不下的店列在最後告訴我，不要硬塞。");
+    lines.push("- 回傳完整的行程全文，不要只給修改的部分，我要整份貼回 app 匯入。");
+    lines.push("");
+    lines.push("【目前行程】HANOI 2027（2027/1/2–1/7，六天）");
+    DAYS.forEach(function(d){
+      lines.push("");
+      lines.push("Day " + d.n + " · " + d.date + " · " + d.theme);
+      d.items.forEach(function(x){ lines.push(x); });
+      items.filter(function(it){
+        return it.status === "scheduled" && it.sched && it.sched.day === d.n;
+      }).forEach(function(it){
+        lines.push(it.sched.time + " · " + displayName(it) + " · " + it.link);
+      });
+    });
+    lines.push("");
+    lines.push("【想去清單】共 " + items.length + " 個");
+    items.forEach(function(it, i){ lines.push(itemLine(it, i)); });
+    return lines.join("\n");
+  }
+  function showExport(title, desc, text, filename, showSteps){
+    $("export-title").textContent = title;
+    $("export-desc").textContent = desc;
+    $("export-steps").style.display = showSteps ? "flex" : "none";
+    $("export-box").textContent = text;
+    exportText = text; exportName = filename;
+    openSheet($("sheet-export"));
+  }
+  $("export-all").addEventListener("click", function(){
+    if (!items.length){ toast("倉庫是空的，先存一個想去的地方再匯出"); return; }
+    showExport("整頁匯出",
+      "目前行程（六天）＋想去清單與投票結果（" + items.length + " 個）＋一段寫好的 prompt，已經組好在下面。複製整段貼給 ChatGPT 或 Muse，它排好回傳後，再貼回 app 的「AI 行程匯入」。",
+      buildAllExport(), "HANOI-2027-想去倉庫匯出.txt", true);
+  });
+  function openExportSingle(it){
+    var text = "請幫我把下面這個想去的地點，排進我 HANOI 2027（2027/1/2–1/7）行程適合的天和時段，依餐別和動線安排，避開既有行程，並說明你排在哪一天、什麼時間、為什麼。\n\n" +
+      itemLine(it, 0).replace(/^1\. /, "");
+    showExport("匯出這一張",
+      "只匯出「" + displayName(it) + "」一張卡，附一段簡短 prompt，複製後貼給 ChatGPT 或 Muse。",
+      text, displayName(it) + ".txt", false);
+  }
+  $("export-copy").addEventListener("click", function(){
+    function done(){ toast("已複製，貼給 ChatGPT 或 Muse 就可以排了"); }
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(exportText).then(done, function(){ fallbackCopy(); done(); });
+    } else { fallbackCopy(); done(); }
+  });
+  function fallbackCopy(){
+    var ta = document.createElement("textarea");
+    ta.value = exportText; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch(e){}
+    document.body.removeChild(ta);
+  }
+  $("export-download").addEventListener("click", function(){
+    var blob = new Blob([exportText], { type:"text/plain;charset=utf-8" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = exportName;
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 400);
+    toast("已下載 " + exportName);
+  });
+
+  /* ---------- bottom nav ---------- */
+  document.querySelectorAll("nav.bottom button").forEach(function(b){
+    b.addEventListener("click", function(){
+      var name = b.getAttribute("data-nav");
+      if (name === "資料") toast("想去倉庫就在「資料」分頁裡");
+      else toast("原型只示範倉庫頁，「" + name + "」分頁維持 app 原本的樣子");
+    });
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
