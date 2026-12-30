@@ -146,6 +146,7 @@ body:has(.trip-workspace) {background:var(--theme-bg);}
 .dashboard-header-actions:empty {display:none;}
 .dashboard-actions button {display:grid;place-items:center;width:44px;height:44px;border-radius:50%;padding:0;border:0;background:#1b4d3b;color:white;text-decoration:none;cursor:pointer;}
 .dashboard-actions .planner-secondary {background:#587565;color:white;}
+.dashboard-actions button.dashboard-ai-import {display:inline-flex;align-items:center;justify-content:center;gap:6px;width:auto;min-width:44px;min-height:44px;padding:0 12px;border-radius:999px;white-space:nowrap;}
 .dashboard-actions button:hover {background:var(--theme-text);}
 .planner-main .planner-list-header[data-home-greeting=true] {display:block;margin:12px auto 20px;max-width:980px;}
 .planner-main .dashboard-greeting h1 {font:600 clamp(1.55rem,6.7vw,2.35rem)/1.35 var(--theme-serif);letter-spacing:.01em;color:var(--theme-text);margin:0 0 5px;overflow-wrap:anywhere;}

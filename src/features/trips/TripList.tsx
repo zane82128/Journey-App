@@ -70,7 +70,7 @@ export default function TripList({ active, actionsTarget, account, signIn, authB
       {uid ? <div className="dashboard-greeting"><h1>{greeting}，準備好出發了嗎？</h1><time dateTime={now.toLocaleDateString('sv-SE')}>{today}</time></div> : !sharedEnabled && <h1>我的旅程</h1>}
     </div>
     {uid && actionsTarget && <NewTripDialog uid={uid} actionsTarget={actionsTarget} beforeOpen={() => setPanel(null)}>
-      {aiImportEnabled && <button className="map planner-secondary" type="button" aria-label="AI 匯入行程" title="AI 匯入行程" aria-expanded={panel === 'import'} aria-controls="import-trip-panel" onClick={() => setPanel(panel === 'import' ? null : 'import')}><Sparkles size={19} aria-hidden="true"/>AI 匯入</button>}
+      {aiImportEnabled && <button className="map planner-secondary dashboard-ai-import" type="button" aria-label="AI 匯入行程" title="AI 匯入行程" aria-expanded={panel === 'import'} aria-controls="import-trip-panel" onClick={() => setPanel(panel === 'import' ? null : 'import')}><Sparkles size={19} aria-hidden="true"/><span>AI 匯入</span></button>}
     </NewTripDialog>}
     {!uid && (sharedEnabled ? <section className="dashboard-login"><div className="dashboard-login-copy"><h1>我的旅程</h1><p>每一段旅程，從這裡開始。</p><button className="button" type="button" disabled={authBusy} onClick={()=>void signIn()}><span className="google-mark" aria-hidden="true">G</span>使用 Google 登入</button></div></section> : <p>目前環境未啟用雲端旅程。</p>)}
     {error && <p role="alert">{error}</p>}
