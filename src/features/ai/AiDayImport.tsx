@@ -68,10 +68,20 @@ export default function AiDayImport({ date, dayNumber, existingCount, text, setT
       if (controller.signal.aborted) return
       if (reason instanceof AiRateLimitError) {
         setWaiting(true); setRetryUntil(Date.now() + reason.retryAfter * 1000)
-        setError('AI 目前用量受限，請稍後重試；原文仍保留。')
+        setError(`${reason.source === 'site' ? '網站使用次數已達上限' : reason.source === 'provider' ? 'AI 服務使用次數已達上限' : '目前使用次數受限'}，請稍後重試；原文仍保留，也可手動新增。`)
       } else setError(reason instanceof Error && reason.message === 'INPUT_TOO_LONG' ? `一般文字最多 ${maxNotesLength} 字；原文仍保留。`
         : reason instanceof Error && reason.message === 'UNSUPPORTED_MAP_LINK'
         ? '原文含目前無法保留的 Google Maps 連結格式，請改用 Google Maps 分享連結或手動新增；原文仍保留。'
+        : reason instanceof Error && reason.message === 'INVALID_INPUT'
+        ? '內容未通過檢查。請確認有行程文字，或縮短內容後重試；原文仍保留，也可手動新增。'
+        : reason instanceof Error && reason.message === 'INCOMPLETE_RESULT'
+        ? '未取得完整行程。可試著每行寫一個時間與地點，或分段重試；原文仍保留，也可手動新增。'
+        : reason instanceof Error && reason.message === 'AI_TIMEOUT'
+        ? 'AI 服務回應逾時，請稍後重試；原文仍保留，也可手動新增。'
+        : reason instanceof Error && reason.message === 'NETWORK_ERROR'
+        ? '無法連線，請檢查網路後重試；原文仍保留，也可手動新增。'
+        : reason instanceof Error && reason.message === 'LOGIN_REQUIRED'
+        ? '登入已過期，請重新登入；原文仍保留，也可手動新增。'
         : 'AI 暫時無法整理，原文仍保留；請重試或手動新增。')
     } finally { if (!controller.signal.aborted) setLoading(false) }
   }

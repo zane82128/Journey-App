@@ -15,7 +15,12 @@ interface Plan {
 
 export async function importNotes(text: string, signal: AbortSignal, onQuota: (quota: TokenQuota) => void): Promise<{ seed: TripSeed; warnings: string[] }> {
   const response = await requestAI(endpoint, text, signal, onQuota)
-  const { plan } = await response.json() as { plan: Plan }
+  const payload: unknown = await response.json().catch(() => null)
+  const plan = (payload as { plan?: Plan } | null)?.plan
+  if (!plan || typeof plan.title !== 'string' || typeof plan.destination !== 'string' || typeof plan.startDate !== 'string' ||
+      !Array.isArray(plan.warnings) || !plan.warnings.every(item => typeof item === 'string') || !Array.isArray(plan.days) ||
+      !plan.days.every(day => day && typeof day.title === 'string' && typeof day.lodging === 'string' && typeof day.notes === 'string' && Array.isArray(day.stops) &&
+        day.stops.every((stop: Omit<TripStop, 'id'>) => stop && typeof stop.title === 'string' && typeof stop.time === 'string' && typeof stop.location === 'string' && typeof stop.note === 'string'))) throw new Error('INCOMPLETE_RESULT')
   return {
     warnings: plan.warnings,
     seed: {
@@ -121,7 +126,7 @@ function retrySeconds(response: Response) {
 }
 
 export class AiRateLimitError extends Error {
-  constructor(code: string, readonly retryAfter: number) { super(code) }
+  constructor(code: string, readonly retryAfter: number, readonly source: 'site' | 'provider' | 'unknown' = code === 'SITE_RATE_LIMITED' ? 'site' : 'provider') { super(code) }
 }
 
 export class AiResponseError extends Error {
@@ -156,7 +161,8 @@ async function requestAI(url: string | undefined, text: string, signal: AbortSig
   if (response.status === 401) throw new Error('LOGIN_REQUIRED')
   if (response.status === 429) {
     const body = await response.json().catch(() => null)
-    throw new AiRateLimitError(body?.error === 'SITE_RATE_LIMITED' ? 'SITE_RATE_LIMITED' : 'PROVIDER_RATE_LIMITED', retrySeconds(response))
+    const source = body?.error === 'SITE_RATE_LIMITED' ? 'site' : body?.error === 'PROVIDER_RATE_LIMITED' ? 'provider' : 'unknown'
+    throw new AiRateLimitError(source === 'site' ? 'SITE_RATE_LIMITED' : 'PROVIDER_RATE_LIMITED', retrySeconds(response), source)
   }
   if (response.status === 400) throw new Error('INVALID_INPUT')
   if (response.status === 422) {
