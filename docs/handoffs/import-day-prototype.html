@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 匯入這一天 — 互動示意圖</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:"Noto Sans TC",system-ui,sans-serif;background:linear-gradient(180deg,#dfe8dd,#f4efe2);color:#22352b;padding:20px 12px 40px}
+h1{font-family:serif;font-size:22px;text-align:center;margin:4px 0 2px}.sub{text-align:center;color:#5a6d60;font-size:13px;margin-bottom:16px}
+.tabs{display:flex;gap:8px;justify-content:center;margin-bottom:14px;flex-wrap:wrap}
+.tabs button{border:1px solid #b9c8b4;background:#fffdf4;border-radius:999px;padding:7px 14px;font-size:13px;cursor:pointer;color:#33503f}
+.tabs button.on{background:#234636;color:#f6f1df;border-color:#234636}
+.phone{max-width:380px;margin:0 auto;background:rgba(255,252,240,.92);border:1px solid #cfdcc9;border-radius:26px;box-shadow:0 14px 34px rgba(35,70,54,.18);padding:18px 16px 20px;min-height:560px;position:relative}
+.dayhead{display:flex;justify-content:space-between;align-items:center}
+.dayhead b{font-family:serif;font-size:18px}.dayhead span{font-size:12px;color:#6a7d6e}
+.menu{margin:12px 0;border:1px solid #d8e2d2;border-radius:16px;overflow:hidden;background:#fff}
+.menu button{display:flex;width:100%;gap:10px;align-items:center;border:0;background:#fff;padding:13px 14px;font-size:14px;text-align:left;cursor:pointer;border-bottom:1px solid #eef2e8;color:#22352b}
+.menu button:last-child{border-bottom:0}.menu .hl{background:#eef5e9;font-weight:700;color:#234636}
+.menu small{display:block;color:#71836f;font-weight:400;font-size:12px;margin-top:2px}
+.empty{border:1.5px dashed #b9c8b4;border-radius:16px;padding:26px 16px;text-align:center;color:#71836f;font-size:13px;margin-top:14px}
+textarea{width:100%;height:210px;border:1px solid #cfdcc9;border-radius:14px;padding:12px;font-size:13px;line-height:1.55;background:#fff;resize:vertical}
+.btn{display:block;width:100%;border:0;border-radius:999px;padding:13px;font-size:15px;cursor:pointer;margin-top:12px}
+.primary{background:#234636;color:#f6f1df;font-weight:700}.ghost{background:transparent;color:#5a6d60}
+.warn{background:#fdf3d8;border:1px solid #ecd9a0;color:#7a5c14;border-radius:12px;padding:10px 12px;font-size:12.5px;margin:10px 0}
+.item{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid #e3ead9;border-radius:14px;padding:10px 12px;margin-bottom:8px}
+.item time{font-weight:700;color:#234636;font-size:13px;min-width:44px}
+.item .n{flex:1;font-size:13.5px}.item .n small{display:block;color:#71836f;font-size:11.5px}
+.item .del{border:0;background:#f3ead9;border-radius:999px;width:28px;height:28px;cursor:pointer;color:#8a6d3b}
+.seg{display:flex;background:#e9efe2;border-radius:999px;padding:4px;margin:12px 0}
+.seg button{flex:1;border:0;background:transparent;border-radius:999px;padding:9px;font-size:13.5px;cursor:pointer;color:#33503f}
+.seg button.on{background:#234636;color:#f6f1df;font-weight:700}
+.modal{position:absolute;inset:0;background:rgba(34,53,43,.45);border-radius:26px;display:none;align-items:center;justify-content:center;padding:22px}
+.modal.show{display:flex}.card{background:#fffdf4;border-radius:20px;padding:20px;width:100%}
+.card b{font-size:16px}.card p{font-size:13.5px;color:#5a6d60;line-height:1.6}
+.toast{display:none;text-align:center;background:#234636;color:#f6f1df;border-radius:999px;padding:10px;font-size:13px;margin-top:12px}
+.note{max-width:380px;margin:14px auto 0;font-size:12.5px;color:#5a6d60;line-height:1.7}
+.screen{display:none}.screen.on{display:block}
+</style></head><body>
+<h1>AI 匯入這一天</h1><div class="sub">互動示意圖 · 以 HANOI 2027 Day 2（2027-01-03）為例 · 霧山／奶油面板／深松綠</div>
+<div class="tabs">
+<button class="on" onclick="go(0,this)">1 入口</button>
+<button onclick="go(1,this)">2 貼文字</button>
+<button onclick="go(2,this)">3 預覽套用</button>
+</div>
+<div class="phone">
+ <!-- Screen 1 -->
+ <section class="screen on" id="s0">
+  <div class="dayhead"><b>Day 2 · 河內市區</b><span>1/3（日）</span></div>
+  <div class="menu">
+   <button>＋ 手動新增行程</button>
+   <button class="hl" onclick="go(1)">✨ AI 匯入這一天<small>貼上 GPT／Muse 排好的文字，預覽後套用到這一天</small></button>
+   <button>⧉ 複製這一天</button>
+  </div>
+  <div class="empty">這一天還沒有行程<br>（入口只在擁有者／編輯者可見，viewer 不顯示）</div>
+ </section>
+ <!-- Screen 2 -->
+ <section class="screen" id="s1">
+  <div class="dayhead"><b>AI 匯入這一天</b><span>Day 2 · 2027-01-03</span></div>
+  <p style="font-size:13px;color:#5a6d60">貼上排好的行程文字，Google Maps 連結會一起保留。</p>
+  <textarea id="txt">08:30 早餐 Phở Khôi Hói https://maps.app.goo.gl/WD43c1Bjek1d3kq49
+09:30 文廟 Văn Miếu
+11:00 火爐監獄 Hoa Lo Prison
+12:30 午餐 Quán Ăn Ngon 越式煎餅 https://maps.app.goo.gl/y2GDiJuUTsh4S4wq8
+14:30 越南民族學博物館
+17:30 回老城休息、按摩
+19:30 晚餐 The East https://maps.app.goo.gl/jpeVaA8wCgJJ8xY66</textarea>
+  <button class="btn primary" onclick="go(2)">✨ AI 整理</button>
+  <button class="btn ghost" onclick="go(0)">取消（不寫入）</button>
+ </section>
+ <!-- Screen 3 -->
+ <section class="screen" id="s2">
+  <div class="dayhead"><b>匯入預覽</b><span>Day 2 · 2027-01-03</span></div>
+  <div class="warn" id="warn" style="display:none">⚠ 文字包含其他日期，已只保留你在預覽中留下的項目。</div>
+  <div id="items" style="margin-top:12px"></div>
+  <div class="seg">
+   <button id="segAdd" class="on" onclick="seg('add')">附加到這一天</button>
+   <button id="segRep" onclick="seg('rep')">取代這一天</button>
+  </div>
+  <div style="font-size:12.5px;color:#71836f" id="segNote">附加：保留當天既有行程，依時間合併排序。</div>
+  <button class="btn primary" onclick="apply()">套用到 Day 2（<span id="cnt">7</span> 筆）</button>
+  <button class="btn ghost" onclick="go(1)">返回原文</button>
+  <div class="toast" id="toast">✓ 已匯入 Day 2，活動紀錄已合併一筆</div>
+ </section>
+ <div class="modal" id="modal"><div class="card">
+  <b>取代 Day 2 的行程？</b>
+  <p>當天已有 <b>3 筆</b>行程，取代後會被刪除，改為匯入的 <span id="mcnt">7</span> 筆。此動作會寫入活動紀錄。</p>
+  <button class="btn primary" onclick="confirmRep()">確認取代</button>
+  <button class="btn ghost" onclick="document.getElementById('modal').classList.remove('show')">取消，什麼都不改</button>
+ </div></div>
+</div>
+<div class="note">試點：① 入口在當天選單、帶文字標籤，不再是無標籤圖示；② 預覽每筆可刪除，Maps 連結標示保留；③ 切「取代」按套用會先跳刪除確認，取消則完全不變；④ 取消預覽不寫入。解析失敗時保留原文並提供手動新增（規格見 handoff）。</div>
+<script>
+const data=[["08:30","早餐 Phở Khôi Hói","Maps 連結保留"],["09:30","文廟 Văn Miếu",""],["11:00","火爐監獄 Hoa Lo Prison",""],["12:30","午餐 Quán Ăn Ngon 越式煎餅","Maps 連結保留"],["14:30","越南民族學博物館",""],["17:30","回老城休息、按摩",""],["19:30","晚餐 The East","Maps 連結保留"]];
+let mode='add';
+function render(){const box=document.getElementById('items');box.innerHTML='';
+ data.forEach((d,i)=>{const el=document.createElement('div');el.className='item';
+ el.innerHTML='<time>'+d[0]+'</time><div class="n">'+d[1]+(d[2]?'<small>🔗 '+d[2]+'</small>':'')+'</div><button class="del" aria-label="刪除">✕</button>';
+ el.querySelector('.del').onclick=()=>{data.splice(i,1);render()};box.appendChild(el)});
+ document.getElementById('cnt').textContent=data.length;document.getElementById('mcnt').textContent=data.length;}
+function go(n,btn){document.querySelectorAll('.screen').forEach((s,i)=>s.classList.toggle('on',i===n));
+ document.querySelectorAll('.tabs button').forEach((b,i)=>b.classList.toggle('on',i===n));}
+function seg(m){mode=m;document.getElementById('segAdd').classList.toggle('on',m==='add');
+ document.getElementById('segRep').classList.toggle('on',m==='rep');
+ document.getElementById('segNote').textContent=m==='add'?'附加：保留當天既有行程，依時間合併排序。':'取代：刪除當天既有行程，只留匯入的項目（套用前會再確認）。';}
+function apply(){if(mode==='rep'){document.getElementById('modal').classList.add('show')}else{done()}}
+function confirmRep(){document.getElementById('modal').classList.remove('show');done()}
+function done(){const t=document.getElementById('toast');t.style.display='block';setTimeout(()=>t.style.display='none',3200)}
+render();
+</script></body></html>
