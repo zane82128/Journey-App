@@ -1,128 +1,122 @@
 <!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AI 匯入這一天 — 互動示意圖</title>
+<title>AI 匯入／匯出這一天 — 套用實際網頁樣式示意圖</title>
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:"Noto Sans TC",system-ui,sans-serif;background:linear-gradient(180deg,#dfe8dd,#f4efe2);color:#22352b;padding:20px 12px 40px}
-h1{font-family:serif;font-size:22px;text-align:center;margin:4px 0 2px}.sub{text-align:center;color:#5a6d60;font-size:13px;margin-bottom:16px}
-.tabs{display:flex;gap:8px;justify-content:center;margin-bottom:14px;flex-wrap:wrap}
-.tabs button{border:1px solid #b9c8b4;background:#fffdf4;border-radius:999px;padding:7px 14px;font-size:13px;cursor:pointer;color:#33503f}
-.tabs button.on{background:#234636;color:#f6f1df;border-color:#234636}
-.phone{max-width:380px;margin:0 auto;background:rgba(255,252,240,.92);border:1px solid #cfdcc9;border-radius:26px;box-shadow:0 14px 34px rgba(35,70,54,.18);padding:18px 16px 20px;min-height:560px;position:relative}
-.dayhead{display:flex;justify-content:space-between;align-items:center}
-.dayhead b{font-family:serif;font-size:18px}.dayhead span{font-size:12px;color:#6a7d6e}
-.menu{margin:12px 0;border:1px solid #d8e2d2;border-radius:16px;overflow:hidden;background:#fff}
-.menu button{display:flex;width:100%;gap:10px;align-items:center;border:0;background:#fff;padding:13px 14px;font-size:14px;text-align:left;cursor:pointer;border-bottom:1px solid #eef2e8;color:#22352b}
-.menu button:last-child{border-bottom:0}.menu .hl{background:#eef5e9;font-weight:700;color:#234636}
-.menu small{display:block;color:#71836f;font-weight:400;font-size:12px;margin-top:2px}
-.empty{border:1.5px dashed #b9c8b4;border-radius:16px;padding:26px 16px;text-align:center;color:#71836f;font-size:13px;margin-top:14px}
-textarea{width:100%;height:210px;border:1px solid #cfdcc9;border-radius:14px;padding:12px;font-size:13px;line-height:1.55;background:#fff;resize:vertical}
-.btn{display:block;width:100%;border:0;border-radius:999px;padding:13px;font-size:15px;cursor:pointer;margin-top:12px}
-.primary{background:#234636;color:#f6f1df;font-weight:700}.ghost{background:transparent;color:#5a6d60}
-.warn{background:#fdf3d8;border:1px solid #ecd9a0;color:#7a5c14;border-radius:12px;padding:10px 12px;font-size:12.5px;margin:10px 0}
-.item{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid #e3ead9;border-radius:14px;padding:10px 12px;margin-bottom:8px}
-.item time{font-weight:700;color:#234636;font-size:13px;min-width:44px}
-.item .n{flex:1;font-size:13.5px}.item .n small{display:block;color:#71836f;font-size:11.5px}
-.item .del{border:0;background:#f3ead9;border-radius:999px;width:28px;height:28px;cursor:pointer;color:#8a6d3b}
-.seg{display:flex;background:#e9efe2;border-radius:999px;padding:4px;margin:12px 0}
-.seg button{flex:1;border:0;background:transparent;border-radius:999px;padding:9px;font-size:13.5px;cursor:pointer;color:#33503f}
-.seg button.on{background:#234636;color:#f6f1df;font-weight:700}
-.modal{position:absolute;inset:0;background:rgba(34,53,43,.45);border-radius:26px;display:none;align-items:center;justify-content:center;padding:22px}
-.modal.show{display:flex}.card{background:#fffdf4;border-radius:20px;padding:20px;width:100%}
-.card b{font-size:16px}.card p{font-size:13.5px;color:#5a6d60;line-height:1.6}
-.toast{display:none;text-align:center;background:#234636;color:#f6f1df;border-radius:999px;padding:10px;font-size:13px;margin-top:12px}
-.note{max-width:380px;margin:14px auto 0;font-size:12.5px;color:#5a6d60;line-height:1.7}
-.screen{display:none}.screen.on{display:block}
+:root{--bg:#f2f3ed;--surface:#f8f9f3;--muted-s:#e6ece2;--raised:#fcfcf8;--fog:#d6ded3;--haze:#a2b3a2;--primary:#3e624e;--text:#243f35;--muted:#52675c;--border:#c3cec0;--accent:#8c713f;--warnbg:#f4e8cf;--warn:#865c1c;--serif:Georgia,"Noto Serif TC","PMingLiU",serif;--sans:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;font-family:var(--sans);background:#e8ede3;color:var(--text);padding:18px 10px 36px}
+h1{font-family:var(--serif);font-size:21px;text-align:center;margin:2px 0}.sub{text-align:center;color:var(--muted);font-size:12.5px;margin-bottom:12px}
+.tabs{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-bottom:12px}
+.tabs button{border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:7px 12px;font-size:12.5px;cursor:pointer;color:var(--text);min-height:36px}
+.tabs button.on{background:var(--primary);color:#fff;border-color:var(--primary)}
+.phone{max-width:390px;margin:0 auto;border-radius:30px;overflow:hidden;box-shadow:0 16px 40px rgba(36,63,53,.25);border:1px solid var(--border);position:relative;background:var(--bg);min-height:720px}
+.mist{position:absolute;inset:0 0 auto 0;height:300px;background:linear-gradient(180deg,rgba(214,222,211,.25),rgba(242,243,237,.92) 88%),linear-gradient(160deg,#9db4a4,#c9d6c8 45%,#eef1e8);pointer-events:none}
+.mist svg{position:absolute;bottom:38px;left:0;width:100%;opacity:.55}
+.page{position:relative;padding:14px 18px 26px}
+.toolbar{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;min-height:52px}
+.toolbar .t{text-align:center;font-family:var(--serif);font-weight:600;font-size:19px;letter-spacing:.05em}
+.ic{width:40px;height:40px;border-radius:50%;border:0;background:rgba(248,249,243,.85);font-size:17px;cursor:pointer;color:var(--text)}
+.nav{display:flex;gap:6px;background:var(--surface);border:1px solid #fff;border-radius:999px;padding:4px;box-shadow:0 2px 9px rgba(36,63,53,.08);margin:8px 0 14px}
+.nav button{flex:1;border:0;background:transparent;border-radius:999px;padding:9px 2px;font-size:13px;color:var(--muted);cursor:pointer;min-height:40px}
+.nav button.on{background:var(--primary);color:#fff;font-weight:700}
+.dates{display:flex;align-items:center;justify-content:space-between;background:rgba(248,249,243,.82);border:1px solid #fff;border-radius:999px;padding:5px 8px;box-shadow:0 2px 9px rgba(36,63,53,.08)}
+.dates button{border:0;background:transparent;font-size:17px;cursor:pointer;color:var(--text);min-width:40px;min-height:40px}
+.dates b{font-size:14px}
+.daymeta{color:var(--muted);font-size:12.5px;margin:22px 2px 2px;letter-spacing:.06em}
+h2.day{font-family:var(--serif);font-size:27px;margin:2px 0 14px;font-weight:600}
+.tools{display:flex;gap:8px;align-items:center;position:relative}
+.sec{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;font-size:13.5px;cursor:pointer;color:var(--text);min-height:44px}
+.pri{background:var(--primary);color:#fff;border:0;border-radius:12px;padding:10px 16px;font-size:13.5px;font-weight:700;cursor:pointer;min-height:44px}
+.menu{position:absolute;right:0;top:50px;width:262px;background:var(--raised);border:1px solid var(--border);border-radius:18px;box-shadow:0 12px 40px rgba(36,63,53,.22);overflow:hidden;z-index:5}
+.menu button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:13px 15px;font-size:14px;cursor:pointer;color:var(--text);border-bottom:1px solid #edf1e7;min-height:48px}
+.menu button:last-child{border-bottom:0}.menu .hl{font-weight:700;color:var(--primary);background:#eef3ea}
+.menu small{display:block;color:var(--muted);font-weight:400;font-size:12px;margin-top:2px}
+.tl{margin:20px 0 0 8px;border-left:1.5px solid var(--haze);padding-left:22px;position:relative}
+.stop{position:relative;padding:9px 0}
+.stop::before{content:"";position:absolute;left:-28px;top:16px;width:9px;height:9px;border-radius:50%;background:var(--surface);border:2px solid var(--primary)}
+.stop time{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+.stop .n{font-size:16px;font-weight:700;line-height:1.4}
+.stop .p{color:var(--muted);font-size:13px}
+.lodge{margin-top:18px;border-top:1px solid var(--border);padding-top:12px;color:var(--muted);font-size:13.5px}
+.scrim{position:absolute;inset:0;background:rgba(34,62,53,.62);display:none;align-items:flex-end;z-index:9}
+.scrim.show{display:flex}
+.sheet{background:rgba(248,249,243,.98);width:100%;border-radius:24px 24px 0 0;padding:18px 18px 24px;max-height:88%;overflow:auto}
+.sheet h3{font-family:var(--serif);font-size:20px;margin:0 0 4px}
+.sheet .hint{color:var(--muted);font-size:13px;margin:0 0 12px;line-height:1.6}
+textarea{width:100%;height:190px;border:1px solid var(--border);border-radius:11px;padding:12px;font-size:14px;line-height:1.6;background:var(--raised);color:var(--text);font-family:var(--sans)}
+.full{display:block;width:100%;margin-top:12px}
+.warn{background:var(--warnbg);color:var(--warn);border-radius:12px;padding:10px 12px;font-size:12.5px;margin:8px 0}
+.item{display:flex;gap:10px;align-items:center;padding:10px 2px;border-bottom:1px solid #e7ede0}
+.item time{font-weight:700;color:var(--primary);min-width:46px;font-variant-numeric:tabular-nums}
+.item .n{flex:1;font-size:14.5px;font-weight:600}.item .n small{display:block;color:var(--muted);font-weight:400;font-size:12px}
+.del{border:0;background:var(--muted-s);border-radius:50%;width:32px;height:32px;cursor:pointer;color:var(--muted)}
+.seg{display:flex;background:var(--muted-s);border-radius:999px;padding:4px;margin:14px 0 6px}
+.seg button{flex:1;border:0;background:transparent;border-radius:999px;padding:10px;font-size:13.5px;cursor:pointer;color:var(--text);min-height:42px}
+.seg button.on{background:var(--primary);color:#fff;font-weight:700}
+.note2{font-size:12.5px;color:var(--muted)}
+.toast{display:none;position:absolute;left:50%;transform:translateX(-50%);bottom:26px;background:var(--text);color:#fff;border-radius:999px;padding:11px 18px;font-size:13px;z-index:12;white-space:nowrap;box-shadow:0 12px 40px rgba(36,63,53,.3)}
+.caption{max-width:390px;margin:12px auto 0;font-size:12.5px;color:var(--muted);line-height:1.75}
 </style></head><body>
-<h1>AI 匯入這一天</h1><div class="sub">互動示意圖 · 以 HANOI 2027 Day 2（2027-01-03）為例 · 霧山／奶油面板／深松綠</div>
+<h1>AI 匯入／匯出這一天</h1>
+<div class="sub">套用實際網頁樣式（Misty Forest tokens、旅程頁工具列／分頁／日期列／無卡片時間軸）· 390px</div>
 <div class="tabs">
-<button class="on" onclick="go(0,this)">1 入口</button>
+<button class="on" onclick="go(0,this)">1 Day 2 頁＋選單</button>
 <button onclick="go(1,this)">2 貼文字</button>
 <button onclick="go(2,this)">3 預覽套用</button>
-<button onclick="go(3,this)">4 匯出這一天</button>
+<button onclick="go(3,this)">4 匯出</button>
+<button onclick="go(4,this)">5 套用後</button>
 </div>
 <div class="phone">
- <!-- Screen 1 -->
- <section class="screen on" id="s0">
-  <div class="dayhead"><b>Day 2 · 河內市區</b><span>1/3（日）</span></div>
-  <div class="menu">
-   <button>＋ 手動新增行程</button>
-   <button class="hl" onclick="go(1)">✨ AI 匯入這一天<small>貼上 GPT／Muse 排好的文字，預覽後套用到這一天</small></button>
-   <button onclick="go(3)">⧉ 匯出這一天<small>複製單日文字，丟給 GPT／Muse 修改或貼給旅伴</small></button>
+<div class="mist"><svg viewBox="0 0 390 120" preserveAspectRatio="none"><path d="M0 120 L70 45 L130 85 L205 25 L275 80 L330 40 L390 90 L390 120Z" fill="#7d9a89"/><path d="M0 120 L95 70 L175 105 L255 55 L390 110 L390 120Z" fill="#5d7f6c" opacity=".7"/></svg></div>
+<div class="page">
+ <div class="toolbar"><button class="ic">←</button><div class="t">HANOI 2027</div><button class="ic">↗</button></div>
+ <div class="nav"><button class="on">▦ 行程</button><button>▤ 資料</button><button>▧ 分帳</button><button>••• 更多</button></div>
+ <div class="dates"><button>‹</button><b>Day 2 / 6 · 1月3日（日）⌄</b><button>›</button></div>
+ <div class="daymeta">DAY 2 / 6 · 2027-01-03</div>
+ <h2 class="day">河內市區深度遊</h2>
+ <div class="tools">
+  <button class="sec">⚙ 當日設定</button>
+  <button class="pri">＋ 新增行程項目</button>
+  <button class="ic" style="margin-left:auto" onclick="document.getElementById('menu').style.display=document.getElementById('menu').style.display==='none'?'block':'none'">•••</button>
+  <div class="menu" id="menu">
+   <button class="hl" onclick="go(1)">✨ AI 匯入這一天<small>貼上 GPT／Muse 排好的文字</small></button>
+   <button onclick="go(3)">⧉ 匯出這一天<small>複製單日文字給 GPT／Muse 或旅伴</small></button>
+   <button>⧉ 複製這一天</button>
   </div>
-  <div class="empty">這一天還沒有行程<br>（入口只在擁有者／編輯者可見，viewer 不顯示）</div>
- </section>
- <!-- Screen 2 -->
- <section class="screen" id="s1">
-  <div class="dayhead"><b>AI 匯入這一天</b><span>Day 2 · 2027-01-03</span></div>
-  <p style="font-size:13px;color:#5a6d60">貼上排好的行程文字，Google Maps 連結會一起保留。</p>
-  <textarea id="txt">08:30 早餐 Phở Khôi Hói https://maps.app.goo.gl/WD43c1Bjek1d3kq49
-09:30 文廟 Văn Miếu
-11:00 火爐監獄 Hoa Lo Prison
-12:30 午餐 Quán Ăn Ngon 越式煎餅 https://maps.app.goo.gl/y2GDiJuUTsh4S4wq8
-14:30 越南民族學博物館
-17:30 回老城休息、按摩
-19:30 晚餐 The East https://maps.app.goo.gl/jpeVaA8wCgJJ8xY66</textarea>
-  <button class="btn primary" onclick="go(2)">✨ AI 整理</button>
-  <button class="btn ghost" onclick="go(0)">取消（不寫入）</button>
- </section>
- <!-- Screen 3 -->
- <section class="screen" id="s2">
-  <div class="dayhead"><b>匯入預覽</b><span>Day 2 · 2027-01-03</span></div>
-  <div class="warn" id="warn" style="display:none">⚠ 文字包含其他日期，已只保留你在預覽中留下的項目。</div>
-  <div id="items" style="margin-top:12px"></div>
-  <div class="seg">
-   <button id="segAdd" class="on" onclick="seg('add')">附加到這一天</button>
-   <button id="segRep" onclick="seg('rep')">取代這一天</button>
-  </div>
-  <div style="font-size:12.5px;color:#71836f" id="segNote">附加：保留當天既有行程，依時間合併排序。</div>
-  <button class="btn primary" onclick="apply()">套用到 Day 2（<span id="cnt">7</span> 筆）</button>
-  <button class="btn ghost" onclick="go(1)">返回原文</button>
-  <div class="toast" id="toast">✓ 已匯入 Day 2，活動紀錄已合併一筆</div>
- </section>
- <!-- Screen 4 -->
- <section class="screen" id="s3">
-  <div class="dayhead"><b>匯出這一天</b><span>Day 2 · 2027-01-03</span></div>
-  <p style="font-size:13px;color:#5a6d60">格式與整份匯出相同、只含這一天。改完可貼回「AI 匯入這一天」取代。</p>
-  <textarea id="exp" readonly>Day 2 · 2027-01-03 · 1/3（日）河內市區深度遊
-08:30 · 早餐 Phở Khôi Hói · https://maps.app.goo.gl/WD43c1Bjek1d3kq49
-09:30 · 文廟 Văn Miếu
-11:00 · 火爐監獄 Hoa Lo Prison
-12:30 · 午餐 Quán Ăn Ngon 越式煎餅 · https://maps.app.goo.gl/y2GDiJuUTsh4S4wq8
-14:30 · 越南民族學博物館
-17:30 · 回老城休息、按摩
-19:30 · 晚餐 The East · https://maps.app.goo.gl/jpeVaA8wCgJJ8xY66
-住宿：河內飯店</textarea>
-  <button class="btn primary" onclick="copyExp()">複製 Day 2 文字</button>
-  <button class="btn ghost" onclick="go(0)">關閉</button>
-  <div class="toast" id="toast2">✓ 已複製，可貼給 GPT／Muse 或旅伴</div>
- </section>
- <div class="modal" id="modal"><div class="card">
-  <b>取代 Day 2 的行程？</b>
-  <p>當天已有 <b>3 筆</b>行程，取代後會被刪除，改為匯入的 <span id="mcnt">7</span> 筆。此動作會寫入活動紀錄。</p>
-  <button class="btn primary" onclick="confirmRep()">確認取代</button>
-  <button class="btn ghost" onclick="document.getElementById('modal').classList.remove('show')">取消，什麼都不改</button>
- </div></div>
+ </div>
+ <div class="tl" id="tl"></div>
+ <div class="lodge">🛏 住宿<br>河內飯店</div>
 </div>
-<div class="note">試點：① 入口在當天選單、帶文字標籤，不再是無標籤圖示；② 預覽每筆可刪除，Maps 連結標示保留；③ 切「取代」按套用會先跳刪除確認，取消則完全不變；④ 取消預覽不寫入；⑤ 匯出格式與整份匯出相同、只含當天，viewer 也可匯出（唯讀），匯出文字原封貼回匯入取代應來回不遺失。解析失敗時保留原文並提供手動新增（規格見 handoff）。</div>
+<div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
+<div class="toast" id="toast"></div>
+</div>
+<div class="caption">這是把功能放進你實際旅程頁的樣子：入口在 Day 工具列右邊的「•••」選單（跟當日設定、新增行程項目同一列），匯入／匯出都是從底部升起的浮層，跟現有編輯視窗同款。套用後回到無卡片時間軸，新增項目直接排進去。試點選單兩項、預覽刪一筆、切取代。</div>
 <script>
-const data=[["08:30","早餐 Phở Khôi Hói","Maps 連結保留"],["09:30","文廟 Văn Miếu",""],["11:00","火爐監獄 Hoa Lo Prison",""],["12:30","午餐 Quán Ăn Ngon 越式煎餅","Maps 連結保留"],["14:30","越南民族學博物館",""],["17:30","回老城休息、按摩",""],["19:30","晚餐 The East","Maps 連結保留"]];
+const before=[["09:30","文廟 Văn Miếu",""],["12:30","午餐（待定）",""],["19:30","晚餐（待定）",""]];
+let data=[["08:30","早餐 Phở Khôi Hói","🔗 Maps 連結保留"],["09:30","文廟 Văn Miếu",""],["11:00","火爐監獄 Hoa Lo Prison",""],["12:30","午餐 Quán Ăn Ngon 越式煎餅","🔗 Maps 連結保留"],["14:30","越南民族學博物館",""],["17:30","回老城休息、按摩",""],["19:30","晚餐 The East","🔗 Maps 連結保留"]];
 let mode='add';
-function copyExp(){const t=document.getElementById('exp');t.select();
- if(navigator.clipboard)navigator.clipboard.writeText(t.value);
- const el=document.getElementById('toast2');el.style.display='block';setTimeout(()=>el.style.display='none',3200)}
-function render(){const box=document.getElementById('items');box.innerHTML='';
- data.forEach((d,i)=>{const el=document.createElement('div');el.className='item';
- el.innerHTML='<time>'+d[0]+'</time><div class="n">'+d[1]+(d[2]?'<small>🔗 '+d[2]+'</small>':'')+'</div><button class="del" aria-label="刪除">✕</button>';
- el.querySelector('.del').onclick=()=>{data.splice(i,1);render()};box.appendChild(el)});
- document.getElementById('cnt').textContent=data.length;document.getElementById('mcnt').textContent=data.length;}
-function go(n,btn){document.querySelectorAll('.screen').forEach((s,i)=>s.classList.toggle('on',i===n));
- document.querySelectorAll('.tabs button').forEach((b,i)=>b.classList.toggle('on',i===n));}
-function seg(m){mode=m;document.getElementById('segAdd').classList.toggle('on',m==='add');
- document.getElementById('segRep').classList.toggle('on',m==='rep');
- document.getElementById('segNote').textContent=m==='add'?'附加：保留當天既有行程，依時間合併排序。':'取代：刪除當天既有行程，只留匯入的項目（套用前會再確認）。';}
-function apply(){if(mode==='rep'){document.getElementById('modal').classList.add('show')}else{done()}}
-function confirmRep(){document.getElementById('modal').classList.remove('show');done()}
-function done(){const t=document.getElementById('toast');t.style.display='block';setTimeout(()=>t.style.display='none',3200)}
-render();
+function tl(list){document.getElementById('tl').innerHTML=list.map(d=>'<div class="stop"><time>'+d[0]+'</time><div class="n">'+d[1]+'</div>'+(d[2]?'<div class="p">'+d[2]+'</div>':'')+'</div>').join('')}
+function sheet(html){const s=document.getElementById('scrim');document.getElementById('sheet').innerHTML=html;s.classList.add('show')}
+function closeSheet(){document.getElementById('scrim').classList.remove('show')}
+function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',3000)}
+function go(n,btn){document.querySelectorAll('.tabs button').forEach((b,i)=>b.classList.toggle('on',i===n));
+ document.getElementById('menu').style.display=n===0?'block':'none';
+ if(n===0||n===1||n===3){tl(before)} if(n===4){tl(data)}
+ if(n===0)closeSheet();
+ if(n===1)sheet('<h3>AI 匯入這一天</h3><p class="hint">Day 2 · 2027-01-03。貼上排好的行程文字，Google Maps 連結會一起保留。</p><textarea>'+data.map(d=>d[0]+' '+d[1]).join('\n')+'</textarea><button class="pri full" onclick="go(2)">✨ AI 整理</button><button class="sec full" onclick="go(0)">取消（不寫入）</button>');
+ if(n===2)preview();
+ if(n===3)sheet('<h3>匯出這一天</h3><p class="hint">Day 2 · 2027-01-03。格式與整份匯出相同、只含這一天，改完可貼回匯入取代。</p><textarea id="exp" readonly>Day 2 · 2027-01-03 · 1/3（日）河內市區深度遊\n'+before.map(d=>d[0]+' · '+d[1]).join('\n')+'\n住宿：河內飯店</textarea><button class="pri full" onclick="copyExp()">複製 Day 2 文字</button><button class="sec full" onclick="go(0)">關閉</button>');
+ if(n===4){closeSheet();toast('✓ 已匯入 Day 2，活動紀錄已合併一筆')}}
+function preview(){sheet('<h3>匯入預覽</h3><p class="hint">Day 2 · 2027-01-03，請核對時間與地點，可逐項刪除。</p><div id="items"></div><div class="seg"><button id="sa" class="'+(mode==='add'?'on':'')+'" onclick="seg(\'add\')">附加到這一天</button><button id="sr" class="'+(mode==='rep'?'on':'')+'" onclick="seg(\'rep\')">取代這一天</button></div><div class="note2" id="sn"></div><button class="pri full" onclick="apply()">套用到 Day 2（<span id="cnt"></span> 筆）</button><button class="sec full" onclick="go(1)">返回原文</button>');render();seg(mode)}
+function render(){const b=document.getElementById('items');b.innerHTML='';
+ data.forEach((d,i)=>{const e=document.createElement('div');e.className='item';
+ e.innerHTML='<time>'+d[0]+'</time><div class="n">'+d[1]+(d[2]?'<small>'+d[2]+'</small>':'')+'</div><button class="del">✕</button>';
+ e.querySelector('.del').onclick=()=>{data.splice(i,1);render()};b.appendChild(e)});
+ document.getElementById('cnt').textContent=data.length}
+function seg(m){mode=m;const a=document.getElementById('sa'),r=document.getElementById('sr');if(!a)return;
+ a.classList.toggle('on',m==='add');r.classList.toggle('on',m==='rep');
+ document.getElementById('sn').textContent=m==='add'?'附加：保留當天既有 3 筆，依時間合併排序。':'取代：刪除當天既有 3 筆，只留匯入項目（套用前再確認）。'}
+function apply(){if(mode==='rep'){sheet('<h3>取代 Day 2 的行程？</h3><p class="hint">當天已有 3 筆行程，取代後會被刪除，改為匯入的 '+data.length+' 筆。此動作會寫入活動紀錄。</p><button class="pri full" onclick="go(4)">確認取代</button><button class="sec full" onclick="go(2)">取消，什麼都不改</button>')}else go(4)}
+function copyExp(){const t=document.getElementById('exp');t.select();if(navigator.clipboard)navigator.clipboard.writeText(t.value);toast('✓ 已複製 Day 2 文字')}
+tl(before);
 </script></body></html>
