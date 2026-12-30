@@ -29,7 +29,7 @@ try {
  await ready(port,firestore)
  const vite=start(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(webPort),'--strictPort'],{...process.env,VITE_FIREBASE_PROJECT_ID:'demo-warehouse',VITE_FIREBASE_API_KEY:'demo-key',VITE_FIREBASE_APP_ID:'demo-app',VITE_FIREBASE_EMULATORS:'true',VITE_FIRESTORE_EMULATOR_PORT:String(port),VITE_AUTH_EMULATOR_PORT:'9099'})
  await ready(webPort,vite)
- const test=start(process.execPath,['tests/warehouse-votes.check.mjs'],{...process.env,FIRESTORE_EMULATOR_HOST:`127.0.0.1:${port}`,FIREBASE_AUTH_EMULATOR_HOST:'127.0.0.1:9099',WAREHOUSE_FIRESTORE_PORT:String(port),WAREHOUSE_TEST_URL:`http://127.0.0.1:${webPort}/`})
+ const test=start(process.execPath,[process.env.WAREHOUSE_TEST_SCRIPT || 'tests/warehouse-votes.check.mjs'],{...process.env,FIRESTORE_EMULATOR_HOST:`127.0.0.1:${port}`,FIREBASE_AUTH_EMULATOR_HOST:'127.0.0.1:9099',WAREHOUSE_FIRESTORE_PORT:String(port),WAREHOUSE_TEST_URL:`http://127.0.0.1:${webPort}/`})
  const code=await new Promise((resolve,reject)=>{test.once('error',reject);test.once('exit',resolve)})
  if(code!==0) process.exitCode=1
 } finally {

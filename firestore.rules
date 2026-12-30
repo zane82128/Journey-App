@@ -244,6 +244,9 @@ service cloud.firestore {
     match /tripWarehouseVotes/{tripId}/entries/{entryId} {
       allow read: if collaborator(tripId) || warehouseReader(tripId);
       allow create, update: if (ownerOf(tripId) || editorOf(tripId))
+        && exists(/databases/$(database)/documents/tripNicknames/$(tripId)/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/tripNicknames/$(tripId)/users/$(request.auth.uid)).data.nickname is string
+        && get(/databases/$(database)/documents/tripNicknames/$(tripId)/users/$(request.auth.uid)).data.nickname.matches('.*[^\\s].*')
         && request.resource.data.keys().hasOnly(['placeId','placeIndex','uid','name','choice','updatedAt'])
         && request.resource.data.keys().hasAll(['placeId','placeIndex','uid','name','choice','updatedAt'])
         && request.resource.data.placeId is string

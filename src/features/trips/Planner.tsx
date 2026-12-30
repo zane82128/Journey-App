@@ -2,7 +2,7 @@ import { confirmAction } from '../../shared/confirmAction'
 import TripSharingNotifications from './TripSharingNotifications'
 import TripSharingSettings from './TripSharingSettings'
 import { TripSettingsFields } from './TripSettingsFields'
-import { canRestoreWarehousePlace, validWarehousePlace, guideSnapshotKey, mapsIdentity, maxTripDays, mergeStopForPlace, parseTrip, tripDate, tripDateRangeDays, tripDateRangeError } from './tripModels'
+import { canRestoreWarehousePlace, canSchedulePlace, validWarehousePlace, guideSnapshotKey, mapsIdentity, maxTripDays, mergeStopForPlace, parseTrip, tripDate, tripDateRangeDays, tripDateRangeError } from './tripModels'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeft, ArrowUp, CalendarDays, Compass, BriefcaseBusiness, Ellipsis, UserCircle, FileText, Lock, LogIn, LogOut, Plus, ReceiptText, Save, Settings2, Share2, Sparkles, Trash2, X } from 'lucide-react'
 import { googleSignInError, sharedEnabled, signInEditor, signOutEditor, subscribeEditor, type Editor } from '../../services/sharedItinerary'
@@ -311,9 +311,11 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     })
   }
   function addRecommendation(place: TripPlace, dayId: string, time = '') {
+    const snapshot = warehouseSnapshot.current
+    const latestPlace = snapshot.shown.places.find(item => item.id === place.id)
     const target = shown.days.find(entry => entry.id === dayId)
-    if (!canEdit || conflict || recovery || !shown.places.some(item => item.id === place.id) || !target || target.stops.length >= 40) return
-    const stop = { ...emptyStop(), title: place.name.trim() || '未命名地點', location: place.address, time, placeId: place.id, ...(place.category !== 'other' ? { category: place.category } : {}) }
+    if (!canEdit || !snapshot.canEdit || conflict || snapshot.conflict || recovery || snapshot.shown !== shown || !canSchedulePlace(latestPlace) || !latestPlace || !target || target.stops.length >= 40) return
+    const stop = { ...emptyStop(), title: latestPlace.name.trim() || '未命名地點', location: latestPlace.address, time, placeId: latestPlace.id, ...(latestPlace.category !== 'other' ? { category: latestPlace.category } : {}) }
     change({ days: shown.days.map(entry => entry.id === dayId ? { ...entry, stops: [...entry.stops, stop] } : entry),
       places: shown.places.map(entry => entry.id === place.id ? { ...entry, guideKind: 'scheduled', visited: false } : entry) })
     showGuideStop(dayId, stop.id)
@@ -334,7 +336,9 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     }) })
   }
   function linkPlace(placeId: string, dayId: string, stopId: string) {
-    if (!canEdit || !shown.places.some(place => place.id === placeId)) return
+    const snapshot = warehouseSnapshot.current
+    if (!canEdit || !snapshot.canEdit || recovery || conflict || snapshot.conflict || snapshot.shown !== shown || !canSchedulePlace(snapshot.shown.places.find(place => place.id === placeId))
+      || !shown.days.find(day => day.id === dayId)?.stops.some(stop => stop.id === stopId && !stop.placeId)) return
     change({ days: shown.days.map(item => item.id === dayId ? {
       ...item, stops: item.stops.map(stop => stop.id === stopId && !stop.placeId ? { ...stop, placeId } : stop),
     } : item) })
@@ -751,7 +755,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     {notice && !dirty && <p role="status" className="trip-toolbar-notice">{notice}</p>}
     {splitVisible && accountControl.account && <SplitPanel trip={current} account={accountControl.account} canEdit={isOwner || member?.role=== 'edit'} nicknames={nicknames ?? noTripNicknames} dayIndex={dayIndex}/>}
     {isEditing && <fieldset hidden={splitVisible} disabled={!!recovery} className="planner-edit">
-      <div hidden={placeView === null}><PlacesPanel voteAccess={uid && (isOwner || member) ? { tripId: trip.id, uid, canVote: isOwner || member?.role === 'edit' } : undefined} active={placeView !== null && !splitVisible} focusRequest={guideFocusRequest} editRequest={placeEditRequest} itinerary={itineraryText(shown)} places={shown.places} selected={placeView ?? ''} days={shown.days} showStop={showGuideStop} select={setPlaceView} destination={shown.destination}
+      <div hidden={placeView === null}><PlacesPanel nicknames={nicknames} voteAccess={uid && (isOwner || member) ? { tripId: trip.id, uid, canVote: isOwner || member?.role === 'edit' } : undefined} active={placeView !== null && !splitVisible} focusRequest={guideFocusRequest} editRequest={placeEditRequest} itinerary={itineraryText(shown)} places={shown.places} selected={placeView ?? ''} days={shown.days} showStop={showGuideStop} select={setPlaceView} destination={shown.destination}
         editing={{ add: () => addPlace(), quickAdd: quickAddPlace, rename: renameWarehousePlace, change: changePlace, remove: removePlace, undoDelete: restorePlace, canUndoDelete: !!deletedPlace && !saving && !conflict, count: placeUses, addRecommendation, linkPlace,
           draft: newPlace?.place, draftError: newPlaceError, changeDraft: place => setNewPlace(previous => previous && { ...previous, place }), cancelDraft: cancelNewPlace, saveDraft: saveNewPlace,
           applyGuide: (days, places, inputKey) => {

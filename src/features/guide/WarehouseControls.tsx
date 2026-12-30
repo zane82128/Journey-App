@@ -2,6 +2,15 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { emptyPlace, mapsIdentity, type TripDay, type TripPlace } from '../trips/trips'
 import type { WarehouseVote } from './warehouseVotes'
 
+export type WarehouseCategory = TripPlace['category'] | 'shopping'
+export function warehouseCategory(place: TripPlace): WarehouseCategory { return place.warehouseCategory === 'shopping' ? 'shopping' : place.category }
+export function withWarehouseCategory(place: TripPlace, category: WarehouseCategory): TripPlace {
+  const next = { ...place, category: category === 'shopping' ? 'other' as const : category }
+  if (category === 'shopping') next.warehouseCategory = 'shopping'
+  else delete next.warehouseCategory
+  return next
+}
+
 export type WarehouseStatus = 'want' | 'scheduled' | 'visited'
 export function warehouseStatus(place: TripPlace, days: TripDay[]): WarehouseStatus {
   return place.visited ? 'visited' : days.some(day => day.stops.some(stop => stop.placeId === place.id)) ? 'scheduled' : 'want'
@@ -11,7 +20,7 @@ export const statusLabels: Record<WarehouseStatus, string> = { want: '想去', s
 export function WarehouseQuickAdd({ places, add, duplicate }: { places: TripPlace[]; add: (place: TripPlace) => boolean; duplicate: (id: string) => void }) {
   const [url, setUrl] = useState('')
   const [name, setName] = useState('')
-  const [category, setCategory] = useState<TripPlace['category']>('other')
+  const [category, setCategory] = useState<WarehouseCategory>('other')
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
   const pending = useRef('')
@@ -40,7 +49,7 @@ export function WarehouseQuickAdd({ places, add, duplicate }: { places: TripPlac
     if (existing) { setError('這個連結已存在，已標示原地點。'); duplicate(existing.id); return }
     pending.current = key
     setWaiting(true)
-    if (!add({ ...emptyPlace(), mapUrl: url.trim(), name: name.trim(), category, warehouseNote: note.trim() })) {
+    if (!add(withWarehouseCategory({ ...emptyPlace(), mapUrl: url.trim(), name: name.trim(), warehouseNote: note.trim() }, category))) {
       pending.current = ''
       setWaiting(false)
       setError('無法新增，請確認最新旅程或地點數量。')
@@ -53,8 +62,8 @@ export function WarehouseQuickAdd({ places, add, duplicate }: { places: TripPlac
     <label className="wide">Google Maps 連結（必填）<input type="text" inputMode="url" value={url} onChange={event => { setUrl(event.target.value); setError('') }} aria-describedby="warehouse-link-help" /></label>
     <p id="warehouse-link-help" className="wide" role={error ? 'alert' : undefined}>{error || '名稱可稍後補上。'}</p>
     <label>名稱（選填）<input maxLength={120} value={name} onChange={event => setName(event.target.value)} /></label>
-    <label>分類<select value={category} onChange={event => setCategory(event.target.value as TripPlace['category'])}>
-      <option value="other">其他</option><option value="restaurant">餐廳</option><option value="attraction">景點</option><option value="lodging">住宿</option>
+    <label>分類<select value={category} onChange={event => setCategory(event.target.value as WarehouseCategory)}>
+      <option value="other">其他</option><option value="restaurant">餐廳</option><option value="attraction">景點</option><option value="shopping">購物</option><option value="lodging">住宿</option>
     </select></label>
     <label className="wide">備註（選填）<input maxLength={600} value={note} onChange={event => setNote(event.target.value)} /></label>
     <p className="wide">持有旅程檢視連結的人可查看備註。</p>
@@ -75,7 +84,7 @@ export function WarehouseExport({ itinerary, places, days, single, votes }: { it
         const names = votes.filter(vote => vote.placeId === place.id && vote.choice === choice).map(vote => vote.name)
         return `${{ want: '想去', neutral: '普通', no: '不想去' }[choice]} ${names.length} 票${names.length ? `（${names.join('、')}）` : ''}`
       }).join('；')
-      return [place.name.trim() || '未命名地點', place.mapUrl, place.category, place.warehouseNote || '', statusLabels[warehouseStatus(place, days)], results].filter(Boolean).join(' · ')
+      return [place.name.trim() || '未命名地點', place.mapUrl, warehouseCategory(place) === 'shopping' ? '購物' : place.category, place.warehouseNote || '', statusLabels[warehouseStatus(place, days)], results].filter(Boolean).join(' · ')
     })
     setText([single ? '' : itinerary.trim(), '想去清單', ...rows, '', '請依餐別與動線安排，優先安排想去票數高的地點，避開有人不想去的地點及既有行程；保留原始地圖連結，並回傳完整行程與未排入地點。'].filter(Boolean).join('\n'))
     setMessage('')

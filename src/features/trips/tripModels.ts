@@ -45,11 +45,12 @@ export interface TripPlace {
   address: string; mapUrl: string; imageUrl: string; photoSource: string
   description?: string; websiteUrl?: string; photoCreditUrl?: string; researchSourceUrl?: string
   guideKind?: GuideKind; guideStatus?: GuideStatus; guidePhotoStatus?: GuideStatus; guideKey?: string; guideDayIds?: string[]; guideArea?: string
-  warehouseNote?: string; visited?: boolean; warehouseAddedAt?: string
+  warehouseNote?: string; visited?: boolean; warehouseAddedAt?: string; warehouseCategory?: 'shopping'
   guideEvidence?: string
   guideTarget?: string; guidePendingSuggestion?: boolean
 }
 export const maxTripPlaces = 100
+export function canSchedulePlace(place: TripPlace | undefined) { return !!place && !place.guidePendingSuggestion }
 export function emptyPlace(): TripPlace {
   return { id: crypto.randomUUID(), name: '', category: 'other', address: '', mapUrl: '', imageUrl: '', photoSource: '', warehouseAddedAt: new Date().toISOString() }
 }
