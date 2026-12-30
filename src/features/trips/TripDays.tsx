@@ -1,7 +1,7 @@
 import { confirmAction } from '../../shared/confirmAction'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { ArrowDown, ArrowUp, GripVertical, Copy, CalendarDays, BedDouble, Check, ChevronDown, ChevronLeft, ChevronRight, X, Coffee, Info, Landmark, MapPin, Pencil, Plus, Settings2, ShoppingBag, StickyNote, Sunset, TrainFront, Trash2, Utensils, Plane } from 'lucide-react'
+import { ArrowDown, ArrowUp, GripVertical, Copy, CalendarDays, BedDouble, Check, ChevronDown, ChevronLeft, ChevronRight, X, Coffee, Info, Landmark, MapPin, Pencil, Plus, Settings2, ShoppingBag, StickyNote, Sunset, TrainFront, Trash2, Utensils, Plane, Ellipsis, Sparkles } from 'lucide-react'
 import { animateRemoval, closeDialog, transitionView, useListMotion } from '../../shared/motion'
 import { actionWidth, useGesture } from '../../shared/gestures'
 import { MapLink } from '../../shared/components'
@@ -11,6 +11,8 @@ import { isStopCategory, stopCategories, stopCategory, type StopCategory } from 
 import './tripDays.css'
 import { maxTripDays, orderedStops, parseStopTime } from './tripModels'
 import { detachPlace, httpsLink, emptyStop, mapsLink, maxTripPlaces, placeLocation, tripDate, type Trip, type TripDay, type TripPlace, type TripStop } from './trips'
+import TripToolbarMenu from './TripToolbarMenu'
+import AiDayImport from '../ai/AiDayImport'
 
 const categoryIcons = {
   transport: TrainFront, restaurant: Utensils, cafe: Coffee, attraction: Landmark,
@@ -318,13 +320,16 @@ function EditDialog({ title, close, children, dirty = false }: { title: string; 
   </dialog>
 }
 
-export function DayEditor({ day, change, places, addPlace, openPlace, editPlace, dayActions, navigation, days, transfer, onOrderConflict, direct = false }: {
+export function DayEditor({ day, change, places, addPlace, openPlace, editPlace, dayActions, navigation, days, transfer, onOrderConflict, dayImport, direct = false }: {
   day: TripDay; change: (day: TripDay, auto?: boolean) => void; onOrderConflict?: (message: string) => void; direct?: boolean; places?: TripPlace[]
   addPlace?: (stop: TripStop, baseStop?: TripStop) => void; openPlace?: (id: string) => void; editPlace?: (id:string)=>void; dayActions?: ReactNode; navigation?: ReactNode; days?: TripDay[]; transfer?: (stop: TripStop, target: string, position: number, copy: boolean) => void
+  dayImport?: { revision: number; dayNumber: number; date: string; disabled: boolean; apply: (revision:number, dayId:string, stops:TripStop[], mode:'append'|'replace')=>Promise<void> }
 }) {
   const [selected, setSelected] = useState<TripStop | null>(null)
   const [newStopId, setNewStopId] = useState<string | null>(null)
   const [editingDay, setEditingDay] = useState(false)
+  const [importBase, setImportBase] = useState<{ revision:number; dayId:string; dayNumber:number; date:string; count:number } | null>(null)
+  const [importText, setImportText] = useState('')
   const list = useListMotion(day.id)
   const [revealed, setRevealed] = useSwipeReveal()
   const [removed, setRemoved] = useState<{stop: TripStop; index: number} | null>(null)
@@ -378,7 +383,9 @@ export function DayEditor({ day, change, places, addPlace, openPlace, editPlace,
         setNewStopId(stop.id)
         setSelected(stop)
       }}><Plus size={22} /><span>新增行程項目</span></button>
+      {dayImport && <TripToolbarMenu label="當日更多操作" icon={<Ellipsis size={21}/>}> <button type="button" disabled={dayImport.disabled} onClick={event=>{ event.currentTarget.closest('details')!.open=false; setImportBase({revision:dayImport.revision,dayId:day.id,dayNumber:dayImport.dayNumber,date:dayImport.date,count:day.stops.length}) }}><Sparkles size={18}/>AI 匯入這一天</button></TripToolbarMenu>}
     </div>
+    {importBase && dayImport && <AiDayImport date={importBase.date} dayNumber={importBase.dayNumber} existingCount={importBase.count} text={importText} setText={setImportText} close={()=>setImportBase(null)} manual={()=>{setImportBase(null);if(day.stops.length<40){const stop=emptyStop();setNewStopId(stop.id);setSelected(stop)}}} apply={(stops,mode)=>dayImport.apply(importBase.revision,importBase.dayId,stops,mode)} />}
     {day.stops.length > 0 && <label className="trip-stop-sort">排序<select aria-label="排序" value={day.stopOrder ?? 'time'} onChange={async event => {
       const order = event.target.value === 'manual' ? 'manual' : 'time'
       if (order === 'time' && !await confirmAction('切回依時間排序後，行程會依開始時間重新排列。確定切換？')) return

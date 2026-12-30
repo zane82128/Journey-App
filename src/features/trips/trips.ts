@@ -84,7 +84,7 @@ export async function createTrip(owner: string, title: string, seed?: TripSeed) 
   return ref.id
 }
 
-export async function updateTrip(trip: Trip): Promise<Trip> {
+export async function updateTrip(trip: Trip, options?: { dayImport: { dayId: string; mode: 'append' | 'replace'; count: number } }): Promise<Trip> {
   const client = await connection
   if (!client) throw new Error('UNAVAILABLE')
   const { firestore, db, auth } = client
@@ -119,7 +119,9 @@ export async function updateTrip(trip: Trip): Promise<Trip> {
     if (!actor) throw new Error('SIGN_IN')
     transaction.set(firestore.doc(db, 'tripActivities', trip.id, 'entries', String(revision)), {
       actor: actor.uid, name: (actor.displayName || '旅伴').slice(0, 254),
-      summary: activitySummary(parseTrip(trip.id, before.data()), parseTrip(trip.id, next)), revision, at: firestore.serverTimestamp(),
+      summary: options?.dayImport && next.days.some(day => day.id === options.dayImport.dayId)
+        ? `AI 匯入 Day ${next.days.findIndex(day => day.id === options.dayImport.dayId) + 1}、${options.dayImport.mode === 'append' ? '附加' : '取代'}、${options.dayImport.count} 筆`
+        : activitySummary(parseTrip(trip.id, before.data()), parseTrip(trip.id, next)), revision, at: firestore.serverTimestamp(),
     })
     if (current.owner !== actor.uid) {
       transaction.set(firestore.doc(db, 'tripViewSyncQueue', trip.id), { revision })

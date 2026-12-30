@@ -1,0 +1,17 @@
+.ai-day-dialog { inset:0; margin:auto; width:min(calc(100% - 1.5rem),42rem); max-height:calc(100dvh - 1.5rem); padding:0; overflow:auto; }
+.ai-day-sheet { display:grid; gap:.75rem; }
+.ai-day-sheet > header { display:flex; align-items:center; justify-content:space-between; gap:.75rem; }
+.ai-day-sheet h2,.ai-day-sheet p { margin:0; }
+.ai-day-sheet form,.ai-day-sheet label { display:grid; gap:.4rem; min-width:0; }
+.ai-day-sheet textarea,.ai-day-sheet input,.ai-day-sheet select { width:100%; min-width:0; min-height:44px; font:inherit; }
+.ai-day-sheet textarea { resize:vertical; }
+.ai-day-list { max-height:min(42dvh,24rem); overflow:auto; overscroll-behavior:contain; }
+.ai-day-item { display:grid; grid-template-columns:minmax(4.5rem,6rem) minmax(0,1fr) 44px; align-items:end; gap:.4rem; padding:.5rem 0; border-bottom:1px solid var(--line); }
+.ai-day-item > span { grid-column:2; font-size:.8rem; color:var(--theme-secondary); }
+.ai-day-item > button { grid-column:3; grid-row:1 / 3; min-width:44px; min-height:44px; }
+.ai-day-links { display:grid; gap:.5rem; }
+.ai-day-links h3 { margin:0; font-size:1rem; }
+.ai-day-links label span { overflow-wrap:anywhere; font-size:.8rem; }
+.ai-day-mode { display:flex; gap:.5rem; }
+.ai-day-mode button { flex:1; min-height:44px; border:1px solid var(--line); border-radius:1rem; background:var(--theme-surface); color:var(--theme-text); }
+.ai-day-mode button[aria-pressed=true] { background:var(--green); color:#fff; }
