@@ -7,6 +7,7 @@ import { MapLink } from '../../shared/components'
 import TripGuideResearch from './TripGuideResearch'
 import TripToolbarMenu from '../trips/TripToolbarMenu'
 import { WarehouseExport, WarehouseQuickAdd, warehouseStatus, statusLabels, type WarehouseStatus } from './WarehouseControls'
+import { sortWarehouse, toggleWarehouseVote, watchWarehouseVotes, type VoteAccess, type VoteChoice, type WarehouseSort, type WarehouseVote } from './warehouseVotes'
 import './tripGuide.css'
 import { guideStatuses, httpsLink, mapsLink, maxTripPlaces, orderedStops, placeCategories, type TripDay, type TripPlace } from '../trips/trips'
 
@@ -59,8 +60,9 @@ function Photo({ src, place }: { src: string; place: TripPlace }) {
   </figure>
 }
 
-export function PlacesPanel({ places, selected, select, days, showStop, editing, itinerary, destination = '', editRequest = 0, focusRequest = 0, active = true }: {
+export function PlacesPanel({ places, selected, select, days, showStop, editing, itinerary, voteAccess, destination = '', editRequest = 0, focusRequest = 0, active = true }: {
   itinerary: string; places: TripPlace[]; active?: boolean; editRequest?: number; focusRequest?: number; selected: string; select: (id: string) => void; destination?: string
+  voteAccess?: VoteAccess
   days: TripDay[]; showStop: (dayId: string, stopId?: string) => void
   editing?: { add: () => void; quickAdd: (place: TripPlace) => boolean; rename: (place: TripPlace, name: string) => void; undoDelete: () => boolean; canUndoDelete: boolean; change: (place: TripPlace) => void; remove: (place: TripPlace) => void; count: (id: string) => number
     draft?: TripPlace; draftError?: string; changeDraft: (place: TripPlace) => void; cancelDraft: () => void; saveDraft: () => void
@@ -76,6 +78,16 @@ export function PlacesPanel({ places, selected, select, days, showStop, editing,
   const [statusFilter, setStatusFilter] = useState<WarehouseStatus | 'all'>('all')
   const [highlight, setHighlight] = useState('')
   const [undoMessage, setUndoMessage] = useState('')
+  const [sort, setSort] = useState<WarehouseSort>('newest')
+  const [voteState, setVoteState] = useState<{ key: string; votes: WarehouseVote[] } | null>(null)
+  const voteKey = voteAccess ? `${voteAccess.tripId}:${voteAccess.uid}` : ''
+  useEffect(() => {
+    if (!voteAccess) return
+    let active = true
+    const stop = watchWarehouseVotes(voteAccess.tripId, votes => { if (active) setVoteState({ key: voteKey, votes }) }, () => { if (active) setVoteState(null) })
+    return () => { active = false; stop() }
+  }, [voteAccess?.tripId, voteAccess?.uid, voteKey])
+  const votes = voteKey && voteState?.key === voteKey ? voteState.votes : undefined
   useEffect(()=>{
     if(!focusRequest)return
     setFilter('all');setQuery('')
@@ -99,17 +111,19 @@ export function PlacesPanel({ places, selected, select, days, showStop, editing,
       setFilter('all'); setStatusFilter('all'); setQuery(''); setHighlight(id); select(id)
       requestAnimationFrame(() => { const card = document.getElementById(`trip-guide-place-${id}`); card?.focus(); card?.scrollIntoView({ block: 'center' }) })
     }} />}
-    <WarehouseExport itinerary={itinerary} places={places} days={days} />
+    <WarehouseExport itinerary={itinerary} places={sortWarehouse(places, votes ?? [], sort)} days={days} votes={votes} />
     {editing?.canUndoDelete && <div role="status">已刪除地點。<button className="map" type="button" onClick={() => setUndoMessage(editing.undoDelete() ? '已復原地點。' : '資料已有變更，無法安全復原。')}>復原</button></div>}
     {undoMessage && <p role="status">{undoMessage}</p>}
     <div className="guide-filters" role="group" aria-label="依狀態篩選">{([['all','全部'],['want','想去'],['scheduled','已排入'],['visited','已去過']] as const).map(([value,label]) =>
       <button key={value} type="button" aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)}>{label}</button>)}</div>
+    <div className="guide-filters" role="group" aria-label="倉庫排序">{([['newest','最新加入'],['name','名稱 A→Z'],...(votes ? [['want','最多人想去']] as const : [])] as const).map(([value,label]) =>
+      <button key={value} type="button" aria-pressed={sort === value} onClick={() => setSort(value)}>{label}</button>)}</div>
     <label className="guide-search"><Search size={20} aria-hidden="true"/><input type="search" aria-label="搜尋地點" placeholder="搜尋地點、地區或地址" value={query} onChange={event=>setQuery(event.target.value)}/>{query && <button type="button" aria-label="清除搜尋" onClick={()=>setQuery('')}><X size={18}/></button>}</label>
     <div className="guide-filters" role="group" aria-label="地點分類">{guideFilters.map(({key,label,icon:Icon})=><button key={key} type="button" aria-pressed={filter===key} onClick={()=>setFilter(key)}><Icon size={17} aria-hidden="true"/>{label}</button>)}</div>
     {!places.length && <div><p>{editing ? '新增景點或餐廳，或從每日行程連結已有的項目。' : '這趟旅程還沒有景點或餐廳介紹。'}</p>
       {editing && !draft && <button type="button" className="button" onClick={editing.add}><Plus size={18} aria-hidden="true"/>新增第一個地點</button>}
     </div>}
-    {places.length > 0 && <GuideSections places={places} filter={filter} statusFilter={statusFilter} highlight={highlight} itinerary={itinerary} query={query} days={days} showStop={showStop} active={active}
+    {places.length > 0 && <GuideSections places={sortWarehouse(places, votes ?? [], votes ? sort : sort === 'want' ? 'newest' : sort)} votes={votes} voteAccess={voteAccess} filter={filter} statusFilter={statusFilter} highlight={highlight} itinerary={itinerary} query={query} days={days} showStop={showStop} active={active}
       editPlace={editing ? id => {
         select(id)
         setEditorOpen(true)
@@ -165,6 +179,8 @@ function searchable(value: string) {
 interface GuideActions {
   active?: boolean
   itinerary: string
+  votes?: WarehouseVote[]
+  voteAccess?: VoteAccess
   highlight?: string
   renamePlace?: (place: TripPlace, name: string) => void
   changePlace?: (place: TripPlace) => void
@@ -186,12 +202,7 @@ function GuideSections({ places, filter, statusFilter, query, ...actions }: Guid
     return terms.every(term=>text.includes(term))
   })
   if (!visible.length) return <p className="guide-empty" role="status">找不到符合的地點。</p>
-  return <>{guideFilters.filter(item=>item.key!=='all').map(({key,label,icon:Icon})=>{
-    const group=visible.filter(place=>guideGroup(place)===key)
-    return group.length ? <section key={key} className="trip-guide-section"><h3><Icon size={19} aria-hidden="true"/>{label} <span>{group.length}</span></h3>
-      <div className="trip-guide-grid">{group.map(place=><GuideCard key={place.id} place={place} {...actions}/>)}</div>
-    </section> : null
-  })}</>
+  return <div className="trip-guide-grid">{visible.map(place=><GuideCard key={place.id} place={place} {...actions}/>)}</div>
 }
 
 function GuideCard({ place, ...actions }: GuideActions & { place: TripPlace }) {
@@ -203,6 +214,8 @@ function GuideCard({ place, ...actions }: GuideActions & { place: TripPlace }) {
   useEffect(() => { if (actions.active === false) setLinking(false) }, [actions.active])
   const trigger = useRef<HTMLButtonElement>(null)
   const photoOrigin = useRef<DOMRect | null>(null)
+  const [voteBusy, setVoteBusy] = useState(false)
+  const [voteError, setVoteError] = useState('')
   const category = place.guideKind === 'region' ? '旅遊地區'
     : place.guideKind === 'recommendation' ? (place.guidePendingSuggestion ? '待選店家' : '附近推薦')
       : placeCategories[place.category]
@@ -217,10 +230,11 @@ function GuideCard({ place, ...actions }: GuideActions & { place: TripPlace }) {
           else if (event.key === 'Escape') { event.preventDefault(); cancelled.current = true; event.currentTarget.blur() } }} />
         : actions.changePlace ? <button type="button" className="warehouse-name" title="點擊重新命名" onClick={() => { setRename(place.name); setRenaming(true) }}>{place.name || '未命名地點'}</button> : place.name || '未命名地點'}</h3>
       <p>{statusLabels[warehouseStatus(place, actions.days)]}{place.warehouseNote && ` · ${place.warehouseNote}`}</p>
+      {place.warehouseAddedAt && Number.isFinite(Date.parse(place.warehouseAddedAt)) && <small>加入於 {new Intl.DateTimeFormat('zh-TW', { year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date(place.warehouseAddedAt))}</small>}
       {actions.changePlace && <TripToolbarMenu label={`地點操作：${place.name || '未命名地點'}`} icon={<Ellipsis size={20} />}>
         <button type="button" onClick={event => { event.currentTarget.closest('details')!.open=false; actions.editPlace?.(place.id) }}>編輯</button>
         {actions.addRecommendation && <button type="button" onClick={event => { event.currentTarget.closest('details')!.open=false; setLinking(true) }}>加入行程</button>}
-        <WarehouseExport itinerary={actions.itinerary} places={[place]} days={actions.days} single={place} />
+        <WarehouseExport itinerary={actions.itinerary} places={[place]} days={actions.days} single={place} votes={actions.votes} />
         <button type="button" onClick={event => { event.currentTarget.closest('details')!.open=false; actions.changePlace?.({ ...place, visited: !place.visited }) }}>{place.visited ? '標記想去' : '標記已去過'}</button>
         <button type="button" onClick={event => { event.currentTarget.closest('details')!.open=false; actions.removePlace?.(place) }}>刪除</button>
       </TripToolbarMenu>}
@@ -229,6 +243,18 @@ function GuideCard({ place, ...actions }: GuideActions & { place: TripPlace }) {
       aria-label={`查看詳細資料：${place.name || '未命名地點'}`} onClick={() => { photoOrigin.current = trigger.current?.closest('.trip-guide-card')?.querySelector('img')?.getBoundingClientRect() ?? null; setOpen(true) }}>
       <ChevronRight size={18} aria-hidden="true" />
     </button>
+    {actions.votes && <div className="warehouse-votes" aria-label={`投票：${place.name || '未命名地點'}`}>
+      {actions.votes.filter(vote => vote.placeId === place.id && vote.choice === 'want').length >= 3 && <strong>大家想去</strong>}
+      <div className="warehouse-vote-buttons">{([['want','想去'],['neutral','普通'],['no','不想去']] as const).map(([choice,label]) => {
+        const voters = actions.votes!.filter(vote => vote.placeId === place.id && vote.choice === choice)
+        const mine = voters.some(vote => vote.uid === actions.voteAccess?.uid)
+        return <button key={choice} type="button" disabled={!actions.voteAccess?.canVote || voteBusy} aria-pressed={mine} onClick={() => {
+          if (!actions.voteAccess) return
+          setVoteBusy(true); setVoteError('')
+          void toggleWarehouseVote(actions.voteAccess, place.id, choice as VoteChoice).catch(() => setVoteError('投票未完成，請確認權限與網路後重試。')).finally(() => setVoteBusy(false))
+        }}>{label} {voters.length}<span className="warehouse-vote-avatars">{voters.map(vote => <span key={vote.uid} title={vote.name} aria-label={vote.name}>{vote.name.slice(0,1)}</span>)}</span></button>
+      })}</div>{voteError && <p role="alert">{voteError}</p>}
+    </div>}
     {actions.linkPlace && !place.guidePendingSuggestion && <div className="trip-guide-card-link">
       <button className="map" type="button" aria-expanded={linking} onClick={() => setLinking(value => !value)}>加入行程</button>
       {linking && <PlaceLinkChooser days={actions.days} onCreate={(dayId, time) => { actions.addRecommendation?.(place, dayId, time); setLinking(false) }} onLink={(dayId, stopId) => {

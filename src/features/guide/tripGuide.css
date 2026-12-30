@@ -124,6 +124,14 @@
 
 @media (max-width:30rem) { .trip-places-heading { flex-wrap:wrap; } .trip-places-heading h2 { flex:0 0 100%; white-space:nowrap; } }
 
+.warehouse-votes { position:relative; z-index:2; padding:.5rem; min-width:0; }
+.warehouse-votes > strong { color:var(--green); font-size:.8rem; }
+.warehouse-vote-buttons { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.35rem; }
+.warehouse-vote-buttons button { min-height:44px; min-width:0; padding:.3rem .1rem; font-size:.75rem; border:1px solid var(--line); border-radius:.6rem; background:var(--theme-surface); color:var(--theme-text); }
+.warehouse-vote-buttons button[aria-pressed=true] { background:var(--green); color:white; }
+.warehouse-vote-avatars { display:flex; flex-wrap:wrap; justify-content:center; }
+.warehouse-vote-avatars span { display:grid; place-items:center; width:22px; height:22px; border-radius:50%; background:var(--green); color:white; font-size:.7rem; }
+
 .trip-guide-card:has(.trip-toolbar-menu[open]) { grid-column:1 / -1; }
 .trip-guide-card .trip-toolbar-popover { position:static; min-width:0; width:100%; max-width:100%; margin-top:.45rem; }
 .trip-guide-card .trip-toolbar-popover button { scroll-margin-block:7rem; }

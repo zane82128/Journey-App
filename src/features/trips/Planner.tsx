@@ -750,7 +750,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     {notice && !dirty && <p role="status" className="trip-toolbar-notice">{notice}</p>}
     {splitVisible && accountControl.account && <SplitPanel trip={current} account={accountControl.account} canEdit={isOwner || member?.role=== 'edit'} nicknames={nicknames ?? noTripNicknames} dayIndex={dayIndex}/>}
     {isEditing && <fieldset hidden={splitVisible} disabled={!!recovery} className="planner-edit">
-      <div hidden={placeView === null}><PlacesPanel active={placeView !== null && !splitVisible} focusRequest={guideFocusRequest} editRequest={placeEditRequest} itinerary={itineraryText(shown)} places={shown.places} selected={placeView ?? ''} days={shown.days} showStop={showGuideStop} select={setPlaceView} destination={shown.destination}
+      <div hidden={placeView === null}><PlacesPanel voteAccess={uid && (isOwner || member) ? { tripId: trip.id, uid, canVote: isOwner || member?.role === 'edit' } : undefined} active={placeView !== null && !splitVisible} focusRequest={guideFocusRequest} editRequest={placeEditRequest} itinerary={itineraryText(shown)} places={shown.places} selected={placeView ?? ''} days={shown.days} showStop={showGuideStop} select={setPlaceView} destination={shown.destination}
         editing={{ add: () => addPlace(), quickAdd: quickAddPlace, rename: renameWarehousePlace, change: changePlace, remove: removePlace, undoDelete: restorePlace, canUndoDelete: !!deletedPlace && !saving && !conflict, count: placeUses, addRecommendation, linkPlace,
           draft: newPlace?.place, draftError: newPlaceError, changeDraft: place => setNewPlace(previous => previous && { ...previous, place }), cancelDraft: cancelNewPlace, saveDraft: saveNewPlace,
           applyGuide: (days, places, inputKey) => {
@@ -813,7 +813,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     </fieldset>}
     {!splitVisible && !isEditing && <>
 
-      {placeView !== null ? <PlacesPanel itinerary={itineraryText(shown)} focusRequest={guideFocusRequest} places={shown.places} selected={placeView} days={shown.days} showStop={showGuideStop} select={setPlaceView} /> : <>
+      {placeView !== null ? <PlacesPanel voteAccess={uid && (isOwner || member) ? { tripId: trip.id, uid, canVote: false } : undefined} itinerary={itineraryText(shown)} focusRequest={guideFocusRequest} places={shown.places} selected={placeView} days={shown.days} showStop={showGuideStop} select={setPlaceView} /> : <>
         <div className="panel planner-day"><DaySwipeStage trip={shown} index={dayIndex} choose={swipeDay}><DayDetails day={day} index={dayIndex} startDate={shown.startDate} places={shown.places} total={shown.days.length} openPlace={openPlaces} navigation={<DayNavigation shown={shown} selected={day.id} choose={setSelected} />} /></DaySwipeStage></div>
       </>}
     </>}

@@ -228,6 +228,44 @@ service cloud.firestore {
         && (request.resource.data.nickname == '' || request.resource.data.nickname.matches('.*[^\\s].*'));
     }
 
+    function warehouseReaderPath(tripId, uid) { return /databases/$(database)/documents/tripWarehouseReaders/$(tripId)/users/$(uid); }
+    function warehouseReader(tripId) {
+      return googleUser() && exists(tripPath(tripId)) && exists(warehouseReaderPath(tripId, request.auth.uid))
+        && get(warehouseReaderPath(tripId, request.auth.uid)).data.token == get(settingsPath(tripId)).data.viewLinkToken
+        && get(settingsPath(tripId)).data.viewLinkToken != null;
+    }
+    match /tripWarehouseReaders/{tripId}/users/{uid} {
+      allow get, delete: if googleUser() && request.auth.uid == uid;
+      allow create, update: if googleUser() && request.auth.uid == uid && exists(tripPath(tripId))
+        && request.resource.data.keys().hasOnly(['token']) && request.resource.data.token is string
+        && get(settingsPath(tripId)).data.viewLinkToken != null
+        && request.resource.data.token == get(settingsPath(tripId)).data.viewLinkToken;
+    }
+    match /tripWarehouseVotes/{tripId}/entries/{entryId} {
+      allow read: if collaborator(tripId) || warehouseReader(tripId);
+      allow create, update: if (ownerOf(tripId) || editorOf(tripId))
+        && request.resource.data.keys().hasOnly(['placeId','placeIndex','uid','name','choice','updatedAt'])
+        && request.resource.data.keys().hasAll(['placeId','placeIndex','uid','name','choice','updatedAt'])
+        && request.resource.data.placeId is string
+        && request.resource.data.placeId.matches('^[A-Za-z0-9_-]{1,128}$')
+        && request.resource.data.placeIndex is int && request.resource.data.placeIndex >= 0
+        && request.resource.data.placeIndex < get(tripPath(tripId)).data.get('places', []).size()
+        && get(tripPath(tripId)).data.places[request.resource.data.placeIndex].id == request.resource.data.placeId
+        && request.resource.data.uid == request.auth.uid
+        && entryId == request.resource.data.placeId + '_' + request.auth.uid
+        && request.resource.data.name is string && request.resource.data.name.size() <= 254
+        && (request.resource.data.name == '旅伴'
+          || (request.resource.data.name == request.auth.token.get('name', '')
+            && request.resource.data.name.matches('.*[^\\s].*')
+            && !request.resource.data.name.matches('.*@.*')
+            && request.resource.data.name.lower() != request.auth.token.email.lower()))
+        && request.resource.data.choice in ['want','neutral','no']
+        && request.resource.data.updatedAt == request.time
+        && (!exists(/databases/$(database)/documents/tripWarehouseVotes/$(tripId)/entries/$(entryId))
+          || resource.data.uid == request.auth.uid);
+      allow delete: if (ownerOf(tripId) || editorOf(tripId)) && resource.data.uid == request.auth.uid;
+    }
+
     match /tripMembers/{id} {
       allow get: if googleUser() && (id.matches('^[A-Za-z0-9]{20}_' + request.auth.uid + '$') || collaborator(id.split('_')[0]));
       allow list: if googleUser() && (resource.data.uid == request.auth.uid || collaborator(resource.data.tripId));

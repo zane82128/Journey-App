@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { emptyPlace, mapsIdentity, type TripDay, type TripPlace } from '../trips/trips'
+import type { WarehouseVote } from './warehouseVotes'
 
 export type WarehouseStatus = 'want' | 'scheduled' | 'visited'
 export function warehouseStatus(place: TripPlace, days: TripDay[]): WarehouseStatus {
@@ -61,13 +62,22 @@ export function WarehouseQuickAdd({ places, add, duplicate }: { places: TripPlac
   </form>
 }
 
-export function WarehouseExport({ itinerary, places, days, single }: { itinerary: string; places: TripPlace[]; days: TripDay[]; single?: TripPlace }) {
+export function WarehouseExport({ itinerary, places, days, single, votes }: { itinerary: string; places: TripPlace[]; days: TripDay[]; single?: TripPlace; votes?: WarehouseVote[] }) {
   const [text, setText] = useState<string | null>(null)
   const [message, setMessage] = useState('')
+  const exportHasVotes = useRef(false)
+  useEffect(() => { if (!votes && exportHasVotes.current) { setText(null); exportHasVotes.current = false } }, [votes])
   const list = single ? [single] : places
   function open() {
-    const rows = list.map(place => [place.name.trim() || '未命名地點', place.mapUrl, place.category, place.warehouseNote || '', statusLabels[warehouseStatus(place, days)]].filter(Boolean).join(' · '))
-    setText([single ? '' : itinerary.trim(), '想去清單', ...rows, '', '請依餐別與動線安排，避開既有行程；保留原始地圖連結，並回傳完整行程與未排入地點。'].filter(Boolean).join('\n'))
+    exportHasVotes.current = !!votes
+    const rows = list.map(place => {
+      const results = votes && (['want', 'neutral', 'no'] as const).map(choice => {
+        const names = votes.filter(vote => vote.placeId === place.id && vote.choice === choice).map(vote => vote.name)
+        return `${{ want: '想去', neutral: '普通', no: '不想去' }[choice]} ${names.length} 票${names.length ? `（${names.join('、')}）` : ''}`
+      }).join('；')
+      return [place.name.trim() || '未命名地點', place.mapUrl, place.category, place.warehouseNote || '', statusLabels[warehouseStatus(place, days)], results].filter(Boolean).join(' · ')
+    })
+    setText([single ? '' : itinerary.trim(), '想去清單', ...rows, '', '請依餐別與動線安排，優先安排想去票數高的地點，避開有人不想去的地點及既有行程；保留原始地圖連結，並回傳完整行程與未排入地點。'].filter(Boolean).join('\n'))
     setMessage('')
   }
   function download() {
@@ -79,7 +89,7 @@ export function WarehouseExport({ itinerary, places, days, single }: { itinerary
   }
   return <div className="warehouse-export">
     <button className="map" type="button" onClick={open}>{single ? '匯出這一張' : '整頁匯出'}</button>
-    {text !== null && <section className="panel" aria-label={single ? '單一地點匯出' : '整頁匯出預覽'}>
+    {text !== null && (!exportHasVotes.current || !!votes) && <section className="panel" aria-label={single ? '單一地點匯出' : '整頁匯出預覽'}>
       <label>匯出內容<textarea rows={10} value={text} onChange={event => setText(event.target.value)} /></label>
       <div className="actions"><button className="map" type="button" onClick={download}>下載 .txt</button>
         <button className="button" type="button" onClick={() => { void (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error('UNAVAILABLE'))).then(() => setMessage('已複製')).catch(() => setMessage('無法複製，請選取文字手動複製。')) }}>複製全部</button>

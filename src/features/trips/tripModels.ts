@@ -45,13 +45,13 @@ export interface TripPlace {
   address: string; mapUrl: string; imageUrl: string; photoSource: string
   description?: string; websiteUrl?: string; photoCreditUrl?: string; researchSourceUrl?: string
   guideKind?: GuideKind; guideStatus?: GuideStatus; guidePhotoStatus?: GuideStatus; guideKey?: string; guideDayIds?: string[]; guideArea?: string
-  warehouseNote?: string; visited?: boolean
+  warehouseNote?: string; visited?: boolean; warehouseAddedAt?: string
   guideEvidence?: string
   guideTarget?: string; guidePendingSuggestion?: boolean
 }
 export const maxTripPlaces = 100
 export function emptyPlace(): TripPlace {
-  return { id: crypto.randomUUID(), name: '', category: 'other', address: '', mapUrl: '', imageUrl: '', photoSource: '' }
+  return { id: crypto.randomUUID(), name: '', category: 'other', address: '', mapUrl: '', imageUrl: '', photoSource: '', warehouseAddedAt: new Date().toISOString() }
 }
 
 export function httpsLink(value: string | undefined) {

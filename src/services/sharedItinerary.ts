@@ -14,7 +14,7 @@ const authConnection = sharedEnabled
     const app = appModule.initializeApp({ projectId, apiKey, appId, authDomain: `${projectId}.firebaseapp.com` })
     const auth = authModule.getAuth(app)
     if (import.meta.env.DEV && import.meta.env.VITE_FIREBASE_EMULATORS === 'true') {
-      authModule.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true })
+      authModule.connectAuthEmulator(auth, `http://127.0.0.1:${import.meta.env.VITE_AUTH_EMULATOR_PORT || '9099'}`, { disableWarnings: true })
     }
     return { app, auth, authModule }
   })
@@ -24,7 +24,7 @@ export const connection = authConnection
   ? Promise.all([authConnection, import('firebase/firestore')]).then(([client, firestore]) => {
     const db = firestore.getFirestore(client.app)
     if (import.meta.env.DEV && import.meta.env.VITE_FIREBASE_EMULATORS === 'true') {
-      firestore.connectFirestoreEmulator(db, '127.0.0.1', 8080)
+      firestore.connectFirestoreEmulator(db, '127.0.0.1', Number(import.meta.env.VITE_FIRESTORE_EMULATOR_PORT || 8080))
     }
     return { ...client, firestore, db }
   })

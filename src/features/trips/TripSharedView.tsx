@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { connection } from '../../services/sharedItinerary'
+import { connection, subscribeEditor, type Editor } from '../../services/sharedItinerary'
 import { parseTrip, type Trip } from './tripModels'
 import { DayDetails, DayNavigation, DaySwipeStage } from './TripDays'
 import { PlacesPanel } from '../guide/TripPlaces'
+import { authorizeWarehouseViewer } from '../guide/warehouseVotes'
 import { watchTrip } from './trips'
 import TripToolbarMenu, { TripExportChoices } from './TripToolbarMenu'
 import { downloadTrip, itineraryText } from './tripExport'
@@ -12,6 +13,15 @@ export default function TripSharedView({ id, token, legacy = false }: { id: stri
   const [trip, setTrip] = useState<Trip | null | undefined>(undefined)
   const [selected, setSelected] = useState('')
   const [place, setPlace] = useState<string | null>(null)
+  const [account, setAccount] = useState<Editor | null>(null)
+  const [authorized, setAuthorized] = useState('')
+  useEffect(() => subscribeEditor(setAccount, () => setAccount(null), () => setAccount(null)), [])
+  useEffect(() => {
+    if (!account?.allowed) return
+    let active = true
+    void authorizeWarehouseViewer(id, account.uid, token).then(() => { if (active) setAuthorized(`${id}:${account.uid}:${token}`) }).catch(() => { if (active) setAuthorized('') })
+    return () => { active = false }
+  }, [id, token, account?.uid, account?.allowed])
   useEffect(() => {
     let active = true
     let stop: (() => void) | undefined
@@ -56,7 +66,7 @@ export default function TripSharedView({ id, token, legacy = false }: { id: stri
     <header className="trip-toolbar"><div className="trip-toolbar-inner"><a className="trip-tool-icon" href="#trips" aria-label="回我的旅程"><ArrowLeft size={22}/></a><h1>{trip.title}</h1><span>查看模式</span></div>
     <nav className="trip-section-nav" aria-label="旅程內容"><button className="map planner-secondary" aria-label="每日行程" aria-pressed={place===null} onClick={()=>setPlace(null)}><CalendarDays size={19}/>行程</button><button className="map planner-secondary" aria-label="旅程背景資料" aria-pressed={place!==null} onClick={()=>setPlace('')}><FileText size={19}/>資料</button><TripToolbarMenu variant="more" label="更多旅程操作" icon={<Ellipsis size={23}/>}>
       <TripExportChoices onText={()=>downloadTrip(trip)} onPrint={()=>window.print()}/></TripToolbarMenu></nav></header>
-    {place !== null ? <PlacesPanel itinerary={itineraryText(trip)} places={trip.places} selected={place} select={setPlace} days={trip.days} destination={trip.destination} showStop={dayId=>{setSelected(dayId);setPlace(null)}} /> :
+    {place !== null ? <PlacesPanel voteAccess={account?.allowed && authorized === `${id}:${account.uid}:${token}` ? { tripId: id, uid: account.uid, canVote: false } : undefined} itinerary={itineraryText(trip)} places={trip.places} selected={place} select={setPlace} days={trip.days} destination={trip.destination} showStop={dayId=>{setSelected(dayId);setPlace(null)}} /> :
       <div className="panel planner-day"><DaySwipeStage trip={trip} index={index} choose={offset=>setSelected(trip.days[Math.max(0,Math.min(index+offset,trip.days.length-1))].id)}>
         <DayDetails day={day} index={index} startDate={trip.startDate} places={trip.places} total={trip.days.length} openPlace={setPlace} navigation={<DayNavigation shown={trip} selected={day.id} choose={setSelected}/>} />
       </DaySwipeStage></div>}
