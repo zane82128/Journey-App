@@ -24,6 +24,7 @@ import { noTripNicknames, watchMember, watchTripNicknames, type TripMember, type
 import { TripCompanions, TripNicknameSetup } from './TripMembers'
 import SplitPanel from '../split/SplitPanel'
 import TripToolbarMenu from './TripToolbarMenu'
+import PwaInstall from '../pwa/PwaInstall'
 import { TripExportChoices } from './TripToolbarMenu'
 import './plannerLayout.css'
 
@@ -84,7 +85,7 @@ export default function Planner({ tripId, editMode, openSettings = false }: { tr
   return <>
     <header className="site-header planner-header"><div className="shell header-inner">
       <a className="brand" href="#trips" aria-label="我的旅程"><span className="planner-brand-mark" aria-hidden="true"><BriefcaseBusiness size={34} strokeWidth={1.5}/><Compass size={17} strokeWidth={1.5}/></span></a>
-      <div className="dashboard-header-tools"><div className="dashboard-header-actions" ref={setDashboardActions} />{!tripId && account?.allowed && <TripSharingNotifications key={account.uid} uid={account.uid}/>}<AccountMenu account={account} busy={authBusy} change={changeAccount} /></div>
+      <div className="dashboard-header-tools"><PwaInstall /><div className="dashboard-header-actions" ref={setDashboardActions} />{!tripId && account?.allowed && <TripSharingNotifications key={account.uid} uid={account.uid}/>}<AccountMenu account={account} busy={authBusy} change={changeAccount} /></div>
     </div></header>
     <main className="shell planner-main">
       {authError && <p role="alert">{authError}</p>}
