@@ -1,6 +1,6 @@
 import { orderedStops, placeLocation, tripDate, type Trip } from './tripModels'
 
-export function itineraryText(trip: Trip) {
+export function itineraryText(trip: Trip, dayId?: string) {
   return [trip.title, trip.destination, ...trip.days.map((day, index) => {
     const date = tripDate(trip.startDate, index)
     return [
@@ -12,7 +12,12 @@ export function itineraryText(trip: Trip) {
       ...(day.lodging ? [`住宿：${day.lodging}`] : []),
       ...(day.notes ? [`備註：${day.notes}`] : []),
     ].join('\n')
-  })].filter(Boolean).join('\n\n') + '\n'
+  }).filter((_,index) => dayId === undefined || trip.days[index].id === dayId)].filter(Boolean).join('\n\n') + '\n'
+}
+
+export function dayExportText(trip: Trip, dayId: string) {
+  if (!trip.days.some(day => day.id === dayId)) throw new Error('DAY_NOT_FOUND')
+  return itineraryText(trip, dayId)
 }
 
 export function downloadTrip(trip: Trip) {

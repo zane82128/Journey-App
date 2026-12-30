@@ -15,3 +15,4 @@
 .ai-day-mode { display:flex; gap:.5rem; }
 .ai-day-mode button { flex:1; min-height:44px; border:1px solid var(--line); border-radius:1rem; background:var(--theme-surface); color:var(--theme-text); }
 .ai-day-mode button[aria-pressed=true] { background:var(--green); color:#fff; }
+@media (max-width:40rem) { .day-export-dialog { inset:auto .75rem calc(.5rem + env(safe-area-inset-bottom)); margin:0; width:calc(100% - 1.5rem); max-height:calc(100dvh - 1rem); border-radius:1rem; } }

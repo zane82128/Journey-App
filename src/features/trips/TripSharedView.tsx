@@ -68,7 +68,7 @@ export default function TripSharedView({ id, token, legacy = false }: { id: stri
       <TripExportChoices onText={()=>downloadTrip(trip)} onPrint={()=>window.print()}/></TripToolbarMenu></nav></header>
     {place !== null ? <PlacesPanel voteAccess={account?.allowed && authorized === `${id}:${account.uid}:${token}` ? { tripId: id, uid: account.uid, canVote: false } : undefined} itinerary={itineraryText(trip)} places={trip.places} selected={place} select={setPlace} days={trip.days} destination={trip.destination} showStop={dayId=>{setSelected(dayId);setPlace(null)}} /> :
       <div className="panel planner-day"><DaySwipeStage trip={trip} index={index} choose={offset=>setSelected(trip.days[Math.max(0,Math.min(index+offset,trip.days.length-1))].id)}>
-        <DayDetails day={day} index={index} startDate={trip.startDate} places={trip.places} total={trip.days.length} openPlace={setPlace} navigation={<DayNavigation shown={trip} selected={day.id} choose={setSelected}/>} />
+        <DayDetails dayExport={trip} day={day} index={index} startDate={trip.startDate} places={trip.places} total={trip.days.length} openPlace={setPlace} navigation={<DayNavigation shown={trip} selected={day.id} choose={setSelected}/>} />
       </DaySwipeStage></div>}
     <div className="trip-print"><h1>{trip.title}</h1><p>{trip.destination}</p>{trip.days.map((entry,index)=><DayDetails key={entry.id} day={entry} index={index} startDate={trip.startDate} places={trip.places}/>)}</div>
   </article></main>

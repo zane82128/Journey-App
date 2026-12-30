@@ -266,13 +266,32 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     const base = ownCommit && ownCommit.revision > current.revision ? ownCommit : current
     setDraft(previous => ({ ...(previous ?? base), ...changes }))
   }
-  async function applyDayImport(revision: number, dayId: string, stops: TripStop[], mode: 'append' | 'replace') {
+  async function applyDayImport(revision: number, dayId: string, stops: TripStop[], mode: 'append' | 'replace', dayData?: { title:string; lodging:string; notes:string; stopOrder:TripDay['stopOrder'] | null }, provenance?: DayProvenance) {
     const snapshot = dayImportSnapshot.current
     if (!snapshot.canEdit || snapshot.recovery || snapshot.conflict || snapshot.dirty || snapshot.saving || snapshot.pendingDayOrder || saveInFlight.current) throw new Error('TRIP_CHANGED')
     if (snapshot.current.revision !== revision || snapshot.shown.revision !== revision) throw new Error('TRIP_CHANGED')
+    const source = provenance && verifiedDay(provenance.receipt, snapshot.current, provenance.text)
+    if (provenance && !source) throw new Error('TRIP_CHANGED')
     const target = snapshot.current.days.find(item => item.id === dayId)
-    if (!target || !stops.length || (mode === 'append' ? target.stops.length : 0) + stops.length > 40) throw new Error('TRIP_CHANGED')
-    const days = snapshot.current.days.map(item => item.id !== dayId ? item : { ...item, stops: mode === 'append' ? [...item.stops, ...stops] : stops })
+    if (!target || (!stops.length && !(dayData && mode === 'replace')) || (mode === 'append' ? target.stops.length : 0) + stops.length > 40) throw new Error('TRIP_CHANGED')
+    const safeStops = stops.map(stop => {
+      if (!stop.placeId) return stop
+      const place = snapshot.current.places.find(item => item.id === stop.placeId)
+      const original = source?.stops.find(item => item.id === provenance?.sourceIds[stop.id])
+      if (place && original?.placeId === stop.placeId && original.mapUrl === stop.mapUrl) return stop
+      if (place && (!stop.mapUrl || mapsLink(place.mapUrl) === mapsLink(stop.mapUrl))) return stop
+      const detached = { ...stop }; delete detached.placeId; return detached
+    })
+    const days = snapshot.current.days.map(item => {
+      if (item.id !== dayId) return item
+      const next = { ...item, stops: mode === 'append' ? [...item.stops, ...safeStops] : safeStops }
+      if (mode === 'replace' && dayData) {
+        next.title=dayData.title; next.lodging=dayData.lodging; next.notes=dayData.notes
+        if (dayData.stopOrder) next.stopOrder=dayData.stopOrder
+        else delete next.stopOrder
+      }
+      return next
+    })
     saveInFlight.current = true; setSaving(true)
     try {
       const saved = await updateTrip({ ...snapshot.current, days }, { dayImport: { dayId, mode, count: stops.length } })
@@ -821,7 +840,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
       </div></dialog>
       <section className="panel planner-day"><DaySwipeStage editable trip={shown} index={dayIndex} choose={swipeDay}>
         <DayCover day={day} index={dayIndex} startDate={shown.startDate} places={shown.places} total={shown.days.length} />
-        <DayEditor direct={!editMode} key={day.id} onOrderConflict={setDayOrderMessage} days={shown.days} transfer={transferStop} dayImport={aiImportEnabled ? { revision:current.revision, dayNumber:dayIndex+1, date:tripDate(shown.startDate,dayIndex), disabled:dirty || saving || !!recovery || conflict || !!pendingDayOrder, apply:applyDayImport } : undefined} navigation={<DayNavigation shown={shown} selected={day.id} choose={setSelected} reorder={canReorderDays ? ids => void saveDayOrder(ids) : undefined} editable addDay={() => addDay(shown.days.length)} orderMessage={dayOrderMessage} undoOrder={canUndoDayOrder ? undoDayOrder : undefined} ordering={!!pendingDayOrder} />} day={day} change={changeDay} places={shown.places} addPlace={addPlace} openPlace={openPlaces} editPlace={editPlaceFromStop} dayActions={<div className="actions planner-day-actions">
+        <DayEditor dayExport={shown} direct={!editMode} key={day.id} onOrderConflict={setDayOrderMessage} days={shown.days} transfer={transferStop} dayImport={aiImportEnabled ? { revision:current.revision, dayNumber:dayIndex+1, date:tripDate(shown.startDate,dayIndex), disabled:dirty || saving || !!recovery || conflict || !!pendingDayOrder, apply:applyDayImport } : undefined} navigation={<DayNavigation shown={shown} selected={day.id} choose={setSelected} reorder={canReorderDays ? ids => void saveDayOrder(ids) : undefined} editable addDay={() => addDay(shown.days.length)} orderMessage={dayOrderMessage} undoOrder={canUndoDayOrder ? undoDayOrder : undefined} ordering={!!pendingDayOrder} />} day={day} change={changeDay} places={shown.places} addPlace={addPlace} openPlace={openPlaces} editPlace={editPlaceFromStop} dayActions={<div className="actions planner-day-actions">
           <button className="map planner-secondary" type="button" disabled={shown.days.length >= maxTripDays} onClick={() => addDay(shown.days.length)}><Plus size={16} />新增一天</button>
           <button className="map planner-secondary" type="button" disabled={shown.days.length >= maxTripDays} onClick={() => addDay(dayIndex + 1)}>在這天後插入</button>
           <button className="icon-button" type="button" aria-label="將這天往前移" disabled={dayIndex === 0} onClick={() => moveDay(-1)}><ArrowUp size={17} /></button>
@@ -834,7 +853,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     {!splitVisible && !isEditing && <>
 
       {placeView !== null ? <PlacesPanel voteAccess={uid && (isOwner || member) ? { tripId: trip.id, uid, canVote: false } : undefined} itinerary={itineraryText(shown)} focusRequest={guideFocusRequest} places={shown.places} selected={placeView} days={shown.days} showStop={showGuideStop} select={setPlaceView} /> : <>
-        <div className="panel planner-day"><DaySwipeStage trip={shown} index={dayIndex} choose={swipeDay}><DayDetails day={day} index={dayIndex} startDate={shown.startDate} places={shown.places} total={shown.days.length} openPlace={openPlaces} navigation={<DayNavigation shown={shown} selected={day.id} choose={setSelected} />} /></DaySwipeStage></div>
+        <div className="panel planner-day"><DaySwipeStage trip={shown} index={dayIndex} choose={swipeDay}><DayDetails dayExport={shown} day={day} index={dayIndex} startDate={shown.startDate} places={shown.places} total={shown.days.length} openPlace={openPlaces} navigation={<DayNavigation shown={shown} selected={day.id} choose={setSelected} />} /></DaySwipeStage></div>
       </>}
     </>}
     <div className="trip-print"><h1>{shown.title}</h1><p>{shown.destination}</p>
@@ -842,3 +861,4 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     </div>
   </article>
 }
+import { verifiedDay, type DayProvenance } from './dayClipboard'
