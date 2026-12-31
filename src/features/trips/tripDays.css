@@ -184,3 +184,10 @@ html:has(dialog[open]) { overflow:hidden; overscroll-behavior:none; }
 .planner-timeline > [data-stop-drop]::after { content:""; position:absolute; inset-inline:12px; height:3px; border-radius:2px; background:#ac7637; pointer-events:none; z-index:4; }
 .planner-timeline > [data-stop-drop="before"]::after { top:0; }
 .planner-timeline > [data-stop-drop="after"]::after { bottom:0; }
+
+.day-route { margin:.6rem 0; }
+.day-route-toggle { display:inline-flex; align-items:center; gap:.55rem; min-height:44px; color:var(--theme-text); font-weight:600; cursor:pointer; }
+.day-route-toggle input { width:1.2rem; height:1.2rem; accent-color:var(--green); }
+.day-route-content { padding:.15rem 0 .5rem; }
+.day-route-link { display:inline-flex; align-items:center; gap:.4rem; min-height:44px; }
+.day-route-content p { margin:.35rem 0; font-size:.85rem; color:var(--theme-secondary); }

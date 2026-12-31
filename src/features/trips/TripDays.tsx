@@ -1,3 +1,4 @@
+import DayRoute from './DayRoute'
 import { confirmAction } from '../../shared/confirmAction'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { flushSync } from 'react-dom'
@@ -395,6 +396,7 @@ export function DayEditor({ day, change, places, addPlace, openPlace, editPlace,
     </div>
     {exporting && dayExport && <DayExport trip={dayExport} dayId={day.id} returnFocus={exportTrigger.current} close={()=>setExporting(false)} copied={()=>showToast('已複製這一天的行程')} />}
     {importBase && dayImport && <AiDayImport sourceTrip={importBase.sourceTrip} targetDayId={importBase.dayId} date={importBase.date} dayNumber={importBase.dayNumber} existingCount={importBase.count} text={importText} setText={setImportText} close={()=>setImportBase(null)} manual={()=>{setImportBase(null);if(day.stops.length<40){const stop=emptyStop();setNewStopId(stop.id);setSelected(stop)}}} apply={(stops,mode,dayData,provenance)=>dayImport.apply(importBase.revision,importBase.dayId,stops,mode,dayData,provenance)} />}
+    <DayRoute day={day} places={places ?? []} />
     {day.stops.length > 0 && <label className="trip-stop-sort">排序<select aria-label="排序" value={day.stopOrder ?? 'time'} onChange={async event => {
       const order = event.target.value === 'manual' ? 'manual' : 'time'
       if (order === 'time' && !await confirmAction('切回依時間排序後，行程會依開始時間重新排列。確定切換？')) return
@@ -567,6 +569,7 @@ export function DayDetails({ day, index, startDate, places, openPlace, navigatio
     {navigation}
     {dayExport && <div className="trip-day-edit-tools"><TripToolbarMenu label="當日更多操作" icon={<Ellipsis size={21}/>}><button type="button" onClick={event=>{const menu=event.currentTarget.closest('details')!;exportTrigger.current=menu.querySelector('summary');menu.open=false;setExporting(true)}}><FileUp size={18}/>匯出這一天</button></TripToolbarMenu></div>}
     {exporting && dayExport && <DayExport trip={dayExport} dayId={day.id} returnFocus={exportTrigger.current} close={()=>setExporting(false)} copied={()=>showToast('已複製這一天的行程')} />}
+    {dayExport && <DayRoute day={day} places={places} />}
     {day.stops.length ? <ol className="planner-timeline">{orderedStops(day).map(stop =>
       <TimelineStop key={stop.id} stop={stop} place={places.find(entry => entry.id === stop.placeId)} openPlace={openPlace} revealed={revealed?.id === stop.id ? revealed.side : 0} reveal={openPlace ? side => setRevealed(side ? {id: stop.id, side} : null) : undefined} />
     )}</ol> : <p>尚未安排活動。</p>}
