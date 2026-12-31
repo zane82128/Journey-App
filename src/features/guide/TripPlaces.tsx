@@ -245,7 +245,7 @@ function GuideCard({ place, ...actions }: GuideActions & { place: TripPlace }) {
   const wantCount = allVoters.filter(vote => vote.choice === 'want').length
   return <article id={`trip-guide-place-${place.id}`} className="trip-guide-card" data-duplicate={actions.highlight === place.id || undefined} tabIndex={-1}>
     <div className="warehouse-card-row">
-      <div className="warehouse-category" data-category={group}>
+      <div className="warehouse-category" data-category={group} role={actions.changePlace ? undefined : "img"} aria-label={actions.changePlace ? undefined : category}>
         <CategoryIcon size={20} aria-hidden="true" />
         {actions.changePlace && <select aria-label={`變更分類：${name}`} value={group} onChange={event => actions.changePlace?.(withWarehouseCategory(place, event.target.value as WarehouseCategory))}>
           {Object.entries(categories).map(([value, item]) => <option key={value} value={value}>{item.label}</option>)}
@@ -257,7 +257,7 @@ function GuideCard({ place, ...actions }: GuideActions & { place: TripPlace }) {
         onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() }
           else if (event.key === 'Escape') { event.preventDefault(); cancelled.current = true; event.currentTarget.blur() } }} /> :
       <button ref={trigger} type="button" className="warehouse-card-body" aria-haspopup="dialog" aria-label={`查看詳細資料：${name}`} onClick={() => setOpen(true)}>
-        <span className="warehouse-card-name">{name}</span><span className="warehouse-card-meta">{category}{dayLabels.length ? ` · 已排入 ${dayLabels.join('、')}` : place.visited ? ' · 已去過' : ''}</span>
+        <span className="warehouse-card-name">{name}</span>{(dayLabels.length > 0 || place.visited) && <span className="warehouse-card-meta">{dayLabels.length ? `\u5df2\u6392\u5165 ${dayLabels.join('\u3001')}` : '\u5df2\u53bb\u904e'}</span>}
       </button>}
       {actions.linkPlace && canSchedulePlace(place) && <button type="button" className="warehouse-add" aria-label={`加入行程：${name}`} aria-expanded={linking} onClick={() => setLinking(value => !value)}><Plus size={20} /></button>}
       {actions.changePlace && <TripToolbarMenu label={`地點操作：${name}`} icon={<Ellipsis size={20} />}>
