@@ -6,22 +6,22 @@ try {
   for(const width of [320,390,768,1440]){
     const page=await browser.newPage({viewport:{width,height:844}})
     await page.goto(base)
-    const id=await page.evaluate(async base=>{
+    const id=await page.evaluate(async ({base,project})=>{
       const {connection}=await import(base+'src/services/sharedItinerary.ts')
       const {auth,authModule}=await connection
-      if(!auth.emulatorConfig||auth.app.options.projectId!=='demo-hanoi')throw Error('demo only')
+      if(!auth.emulatorConfig||auth.app.options.projectId!==project||!project.startsWith('demo-'))throw Error('demo only')
       const sub=crypto.randomUUID()
       await authModule.signInWithCredential(auth,authModule.GoogleAuthProvider.credential(JSON.stringify({sub,email:sub+'@example.com',email_verified:true,name:'Owner'})))
       const {createTrip}=await import(base+'src/features/trips/trips.ts')
       return createTrip(auth.currentUser.uid,'Responsive sharing fixture')
-    },base)
+    },{base,project:process.env.TEST_PROJECT_ID || 'demo-hanoi'})
     await page.goto(base+'#trip/'+id+'/settings')
     const panel=page.getByRole('dialog',{name:'旅程設定'})
     await panel.getByRole('heading',{name:'分享與權限'}).waitFor()
     const enabled=panel.getByLabel('開啟查看連結')
     await enabled.click()
     const view=panel.getByLabel('查看連結',{exact:true})
-    await page.waitForFunction(()=>document.querySelector('input[aria-label="查看連結"]')?.value.includes('&view='))
+    await page.waitForFunction(()=>document.querySelector('input[aria-label="查看連結"]')?.value.includes('#shared/'))
     const original=await view.inputValue()
     const editor=panel.getByLabel('編輯連結',{exact:true})
     assert.equal(await editor.inputValue(), '••••••••••••')

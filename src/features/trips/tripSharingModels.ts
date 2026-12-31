@@ -19,6 +19,10 @@ export function newShareToken() {
 
 export function shareUrl(id: string, kind: 'view' | 'edit', token: string) {
   const url = new URL(window.location.pathname, window.location.origin)
+  if (kind === 'view') {
+    url.hash = `#shared/${id}/view/${token}`
+    return url.href
+  }
   url.searchParams.set('trip', id)
   url.searchParams.set(kind, token)
   return url.href

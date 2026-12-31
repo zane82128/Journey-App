@@ -1,6 +1,41 @@
 import { connection } from '../../services/sharedItinerary'
-import { inviteOwnerName, newShareToken, viewProjection, type TripShareSettings } from './tripSharingModels'
+import { inviteOwnerName, newShareToken, shareUrl, validShareToken, viewProjection, type TripShareSettings } from './tripSharingModels'
+import { tripShareLink } from './tripModels'
 import type { Trip } from './tripModels'
+
+export class ViewLookupWait extends Error {
+  constructor(readonly seconds: number) { super('VIEW_LOOKUP_WAIT') }
+}
+
+export async function memberViewLink(id: string) {
+  const client = await connection
+  const endpoint = import.meta.env.VITE_AI_IMPORT_URL
+  const user = client?.auth.currentUser
+  if (!client || !endpoint || !user) throw new Error('UNAVAILABLE')
+  const lookup = async () => fetch(new URL('/member-view-link/' + id, endpoint), { method:'POST', headers:{ Authorization:'Bearer ' + await user.getIdToken() } })
+  const waitSeconds = async (response: Response) => {
+    const data: unknown = await response.json().catch(() => null)
+    const result = data as { error?:unknown; retryAfter?:unknown } | null
+    if (result?.error !== 'LOOKUP_REQUIRED' || !Number.isSafeInteger(result.retryAfter) || (result.retryAfter as number) < 0 || (result.retryAfter as number) > 3600) throw new Error('UNAVAILABLE')
+    return result.retryAfter as number
+  }
+  let response = await lookup()
+  if (response.status === 409) {
+    const seconds = await waitSeconds(response)
+    if (seconds > 0) throw new ViewLookupWait(seconds)
+    // A second member may create the marker first; after any rejected write,
+    // ask the Worker again so it can recheck this caller's current access.
+    try { await client.firestore.setDoc(client.firestore.doc(client.db, 'tripViewLookupRequests', id), { uid:user.uid, at:client.firestore.serverTimestamp() }) } catch { /* The Worker rechecks the current state. */ }
+    response = await lookup()
+  }
+  if (response.status === 409) throw new ViewLookupWait(await waitSeconds(response))
+  if (!response.ok) throw new Error('UNAVAILABLE')
+  const data: unknown = await response.json()
+  const token = (data as { viewToken?: unknown } | null)?.viewToken
+  if (token === null) return ''
+  if (typeof token !== 'string' || (token !== id && !validShareToken(token))) throw new Error('UNAVAILABLE')
+  return token === id ? tripShareLink(id) : shareUrl(id, 'view', token)
+}
 
 export function watchShareSettings(id: string, loaded: (settings: TripShareSettings | null) => void, failed: () => void) {
   let active = true

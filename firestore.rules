@@ -63,6 +63,7 @@ service cloud.firestore {
         && request.resource.data.revision == getAfter(tripPath(id)).data.revision;
     }
     function settingsPath(id) { return /databases/$(database)/documents/tripShareSettings/$(id); }
+    function viewLookupPath(id) { return /databases/$(database)/documents/tripViewLookupRequests/$(id); }
     function viewPath(token) { return /databases/$(database)/documents/tripViewLinks/$(token); }
     function editPath(token) { return /databases/$(database)/documents/tripEditLinks/$(token); }
     function randomToken(token) { return token is string && token.matches('^[A-Za-z0-9_-]{43}$'); }
@@ -83,7 +84,8 @@ service cloud.firestore {
         && getAfter(editPath(d.editLinkToken)).data.tripId == id;
     }
     match /tripShareSettings/{id} {
-      allow get: if ownerOf(id) || (viewRelay() && exists(viewQueue(id)));
+      allow get: if ownerOf(id) || (viewRelay() && (exists(viewQueue(id)) ||
+        (exists(viewLookupPath(id)) && get(viewLookupPath(id)).data.at > request.time - duration.value(60, 's'))));
       allow create: if googleUser() && !exists(tripPath(id)) && getAfter(tripPath(id)).data.owner == request.auth.uid
         && validSettings(id,request.resource.data) && request.resource.data.revision == 1
         && request.resource.data.viewLinkToken == null;
@@ -97,8 +99,18 @@ service cloud.firestore {
         && (resource.data.viewLinkToken == null || !existsAfter(viewPath(resource.data.viewLinkToken)))
         && !existsAfter(editPath(resource.data.editLinkToken));
     }
+    match /tripViewLookupRequests/{id} {
+      allow get: if viewRelay();
+      allow create: if collaborator(id)
+        && request.resource.data.keys().hasOnly(['uid','at'])
+        && request.resource.data.uid == request.auth.uid && request.resource.data.at == request.time;
+      allow update: if collaborator(id)
+        && resource.data.at is timestamp && resource.data.at <= request.time - duration.value(90, 's')
+        && request.resource.data.keys().hasOnly(['uid','at'])
+        && request.resource.data.uid == request.auth.uid && request.resource.data.at == request.time;
+    }
     match /tripViewLinks/{token} {
-      allow get: if randomToken(token) && exists(tripPath(resource.data.tripId))
+      allow get: if (randomToken(token) || token == resource.data.tripId) && exists(tripPath(resource.data.tripId))
         && get(settingsPath(resource.data.tripId)).data.viewLinkToken == token;
       allow create: if ownerOf(request.resource.data.tripId)
         && randomToken(token)

@@ -6,6 +6,7 @@ import { signInEditor, subscribeEditor, type Editor } from '../../services/share
 import { acceptInvite, changeMember, heartbeat, noTripNicknames, readInvite, saveTripNickname, watchActivities, watchCompanions, watchPresence, type MemberRole, type TripActivity, type TripInvite, type TripMember, type TripNicknames, type TripPresence } from './tripCompanions'
 import { connection } from '../../services/sharedItinerary'
 import { tripLink, type Trip } from './tripModels'
+import { memberViewLink, ViewLookupWait } from './tripSharing'
 import './tripCompanions.css'
 
 const roleLabels = { view: '可查看', edit: '可編輯' }
@@ -70,6 +71,28 @@ function TripNicknameForm({ tripId, uid, nicknames, initialName }: {
   </form>
 }
 
+function MemberViewLink({ tripId }: { tripId:string }) {
+  const [busy,setBusy] = useState(false)
+  const [message,setMessage] = useState('')
+  const [link,setLink] = useState('')
+  return <div className="companion-nickname">
+    <button className="map" type="button" disabled={busy} onClick={async()=>{
+      setBusy(true); setMessage(''); setLink('')
+      try {
+        const value = await memberViewLink(tripId)
+        if (!value) setMessage('旅程建立者尚未開啟查看連結。')
+        else {
+          try { await navigator.clipboard.writeText(value); setMessage('已複製查看連結。') }
+          catch { setLink(value); setMessage('請選取下方連結複製。') }
+        }
+      } catch (error) { setMessage(error instanceof ViewLookupWait ? `查詢冷卻中，請${error.seconds ? `於 ${error.seconds} 秒後` : '稍後'}再試。` : '無法取得查看連結，請確認權限與網路後再試。') }
+      finally { setBusy(false) }
+    }}>{busy ? '正在取得…' : '複製查看連結'}</button>
+    {link && <label>查看連結<input value={link} readOnly onFocus={event=>event.currentTarget.select()}/></label>}
+    {message && <p role="status">{message}</p>}
+  </div>
+}
+
 export function TripCompanions({ trip, account, owner, member, nicknames, retryNicknames, activityRequest }: {
   trip: Trip; account: Editor; owner: boolean; member: TripMember | null; nicknames: TripNicknames | null; retryNicknames?: () => void; activityRequest?: number
 }) {
@@ -128,6 +151,7 @@ export function TripCompanions({ trip, account, owner, member, nicknames, retryN
           <TripMemberRoster trip={trip} account={account} owner={owner} members={members} presence={presence} now={now}
             nicknames={nicknames ?? noTripNicknames}/>
           {owner && <a className="button" href={tripLink(trip.id)+'/settings'} onClick={()=>closeDialog(dialog.current)}>分享與權限</a>}
+          {!owner && member && <MemberViewLink tripId={trip.id}/>}
           {!owner && member && <p className="companion-caption">你的權限：{roleLabels[member.role]}</p>}
         </>}
         {error && <p role="alert">{error}</p>}

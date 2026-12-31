@@ -54,6 +54,7 @@ export default {
     const headers = new Headers({ ...cors, 'Cache-Control': 'no-store', Vary: 'Origin' })
     const reply = (status, body) => Response.json(body, { status, headers })
     const syncId = url.pathname.match(/^\/sync-trip-view\/([A-Za-z0-9]{20})$/)?.[1]
+    const viewLinkId = url.pathname.match(/^\/member-view-link\/([A-Za-z0-9]{20})$/)?.[1]
     const optimizingPlaces = url.pathname === '/optimize-places'
     const parsingPlaces = url.pathname === '/parse-places'
     const arranging = url.pathname === '/schedule-place'
@@ -61,10 +62,36 @@ export default {
     const inventorying = url.pathname === '/inventory-guide'
     const batchResearch = url.pathname === '/research-trip-places'
     const resuming = url.pathname === '/verify-guide-sources'
-    if (!syncId && !optimizingPlaces && !parsingPlaces && !arranging && !researching && !batchResearch && !inventorying && !resuming && url.pathname !== '/import') return reply(404, { error: 'NOT_FOUND' })
+    if (!syncId && !viewLinkId && !optimizingPlaces && !parsingPlaces && !arranging && !researching && !batchResearch && !inventorying && !resuming && url.pathname !== '/import') return reply(404, { error: 'NOT_FOUND' })
     if (!origin || origin !== env.SITE_ORIGIN) return reply(403, { error: 'ORIGIN' })
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers })
     if (request.method !== 'POST') return reply(405, { error: 'METHOD' })
+    if (viewLinkId) {
+      try {
+        const uid = await firebaseUser(request, env.FIREBASE_PROJECT)
+        if (!uid) return reply(401, { error: 'LOGIN_REQUIRED' })
+        const limit = await env.VIEW_SYNC_RATE.limit({ key: uid })
+        if (!limit.success) return reply(429, { error: 'SITE_RATE_LIMITED' })
+        const caller = viewStore(env, request.headers.get('Authorization').slice(7))
+        if (!await caller.request('/trips/' + viewLinkId).catch(() => null)) return reply(403, { error: 'TRIP_ACCESS' })
+        const relay = await relayStore(env)
+        const lookup = await relay.request('/tripViewLookupRequests/' + viewLinkId)
+        const at = Date.parse(lookup?.fields?.at?.timestampValue ?? '')
+        const age = Date.now() - at
+        // Keep a margin below the Rules' 60-second window. A 90-second Rules
+        // cooldown bounds marker writes and leaves a period with no relay access.
+        if (!Number.isFinite(age) || age < 0 || age >= 55000) {
+          const retryAfter = Number.isFinite(age) ? Math.max(0, Math.ceil((90000 - age) / 1000)) : 0
+          return reply(409, { error: 'LOOKUP_REQUIRED', retryAfter })
+        }
+        const settings = await relay.request('/tripShareSettings/' + viewLinkId)
+        if (!await caller.request('/trips/' + viewLinkId).catch(() => null)) return reply(403, { error: 'TRIP_ACCESS' })
+        const token = settings?.fields?.viewLinkToken?.stringValue
+        return reply(200, { viewToken: typeof token === 'string' && (/^[A-Za-z0-9_-]{43}$/.test(token) || token === viewLinkId) ? token : null })
+      } catch {
+        return reply(503, { error: 'UNAVAILABLE' })
+      }
+    }
     if (syncId) {
       try {
         const uid = await firebaseUser(request, env.FIREBASE_PROJECT)
