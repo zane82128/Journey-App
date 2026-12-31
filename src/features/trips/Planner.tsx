@@ -1,6 +1,8 @@
+import { canRestoreDeletedStop } from './toastRestore'
 import { confirmAction } from '../../shared/confirmAction'
 import TripSharingNotifications from './TripSharingNotifications'
 import TripSharingSettings from './TripSharingSettings'
+import { showToast } from '../../shared/toast'
 import { TripSettingsFields } from './TripSettingsFields'
 import { canRestoreWarehousePlace, canSchedulePlace, validWarehousePlace, guideSnapshotKey, mapsIdentity, maxTripDays, mergeStopForPlace, parseTrip, tripDate, tripDateRangeDays, tripDateRangeError } from './tripModels'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
@@ -182,9 +184,17 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
   })
   useEffect(() => {
     try { sessionStorage.removeItem('trip-joined:'+uid+':'+trip.id) } catch { /* Storage may be unavailable. */ }
-  }, [uid, trip.id])
+    if (joinedNotice) { showToast(`你已加入「${trip.title}」，身分是編輯者。`); setJoinedNotice(false) }
+  }, [uid, trip.id, trip.title, joinedNotice])
   const [notice, setNotice] = useState('')
   const [deletedPlace, setDeletedPlace] = useState<{ place: TripPlace; index: number; stops: { dayId: string; original: TripStop; detached: TripStop }[] } | null>(null)
+  const pendingToasts = useRef<{ subject:string; matches:(trip:Trip)=>boolean; message:string; undo?:()=>void }[]>([])
+  const restorePlaceRef = useRef<(snapshot:NonNullable<typeof deletedPlace>)=>boolean>(()=>false)
+  const restoreStopRef = useRef<(dayId:string,stop:TripStop,index:number)=>boolean>(()=>false)
+  const undoDayOrderRef = useRef<()=>boolean>(()=>false)
+  const undoGuideRef = useRef<()=>boolean>(()=>false)
+  const workspaceMounted = useRef(false)
+  useEffect(()=>{workspaceMounted.current=true;return()=>{workspaceMounted.current=false}},[])
   const [preparingCover, setPreparingCover] = useState(false)
   const [splitOpen,setSplitOpen]=useState(false)
   const [activityRequest, setActivityRequest] = useState(0)
@@ -226,7 +236,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
   const canUndoDayOrder = canReorderDays && dayOrderUndo?.revision === current.revision
   useEffect(() => {
     if (!dayOrderMessage || saving) return
-    const timer = window.setTimeout(() => { setDayOrderMessage(''); setDayOrderUndo(null) }, 7000)
+    const timer = window.setTimeout(() => { setDayOrderMessage(''); setDayOrderUndo(null) }, 8000)
     return () => window.clearTimeout(timer)
   }, [dayOrderMessage, saving])
   const placedDay = shown.days.find(entry => entry.id === lastPlacement?.dayId)
@@ -244,6 +254,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
   }, [activeDraft, guideKey])
 
   function discardDraft() {
+    pendingToasts.current = []
     clearGuideDraft()
     setRecovery(null)
     setDraft(null)
@@ -259,7 +270,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
 
   function change(changes: Partial<Trip>) {
     if (recovery) return
-    if (changes.days || changes.places) setGuideUndo(null)
+    if (changes.days || changes.places) { setGuideUndo(null); pendingToasts.current=pendingToasts.current.filter(item=>item.subject!=='guide') }
     setNotice('')
     setSaveError('')
     const ownCommit = lastOwnCommit.current
@@ -295,7 +306,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     saveInFlight.current = true; setSaving(true)
     try {
       const saved = await updateTrip({ ...snapshot.current, days }, { dayImport: { dayId, mode, count: stops.length } })
-      lastOwnCommit.current = saved; setCommitted(saved); setNotice(`已匯入 Day ${snapshot.current.days.findIndex(item => item.id === dayId) + 1}。`)
+      lastOwnCommit.current = saved; setCommitted(saved); showToast(`已匯入 Day ${snapshot.current.days.findIndex(item => item.id === dayId) + 1}。`)
     } finally { saveInFlight.current = false; setSaving(false) }
   }
   function swipeDay(offset: number) {
@@ -311,6 +322,24 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     setSelected(targetId)
   }
   function changeDay(next: TripDay) { change({ days: shown.days.map(item => item.id === day.id ? next : item) }) }
+  function queueStopAdded(dayId:string, stop:TripStop) {
+    pendingToasts.current.push({ subject:stop.id, matches:trip=>trip.days.some(day=>day.id===dayId && day.stops.some(item=>item.id===stop.id)), message:'已加入行程。' })
+  }
+  function queueStopDeleted(dayId:string, stop:TripStop, index:number) {
+    pendingToasts.current=pendingToasts.current.filter(item=>item.subject!==stop.id)
+    pendingToasts.current.push({ subject:stop.id, matches:trip=>trip.days.some(day=>day.id===dayId && !day.stops.some(item=>item.id===stop.id)), message:'已刪除行程項目。', undo:()=>{
+      if (!workspaceMounted.current || !restoreStopRef.current(dayId,stop,index)) showToast('資料已有變更，無法安全復原。',undefined,true)
+    } })
+  }
+  function restoreStop(dayId:string, stop:TripStop, index:number) {
+    const snapshot=warehouseSnapshot.current
+    const day=snapshot.shown.days.find(item=>item.id===dayId)
+    if (!snapshot.canEdit || snapshot.conflict || recovery || saveInFlight.current || !day || day.stops.length>=40 || !canRestoreDeletedStop(snapshot.shown,stop)) return false
+    const stops=[...day.stops]; stops.splice(Math.min(index,stops.length),0,stop)
+    pendingToasts.current.push({ subject:stop.id, matches:trip=>trip.days.some(item=>item.id===dayId && item.stops.some(entry=>entry.id===stop.id)), message:'已復原行程項目。' })
+    change({days:snapshot.shown.days.map(item=>item.id===dayId ? {...item,stops} : item)})
+    return true
+  }
   function switchTab(guide: boolean) {
     const currentTab = splitOpen ? 'split' : placeView === null ? 'itinerary' : 'guide'
     const nextTab = guide ? 'guide' : 'itinerary'
@@ -350,10 +379,10 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     const target = shown.days.find(entry => entry.id === dayId)
     if (!canEdit || !snapshot.canEdit || conflict || snapshot.conflict || recovery || snapshot.shown !== shown || !canSchedulePlace(latestPlace) || !latestPlace || !target || target.stops.length >= 40) return
     const stop = { ...emptyStop(), title: latestPlace.name.trim() || '未命名地點', location: latestPlace.address, time, placeId: latestPlace.id, ...(latestPlace.category !== 'other' ? { category: latestPlace.category } : {}) }
+    pendingToasts.current.push({ subject:place.id, matches:trip=>trip.days.some(day=>day.id===dayId && day.stops.some(item=>item.id===stop.id)), message:'已加入行程。' })
     change({ days: shown.days.map(entry => entry.id === dayId ? { ...entry, stops: [...entry.stops, stop] } : entry),
       places: shown.places.map(entry => entry.id === place.id ? { ...entry, guideKind: 'scheduled', visited: false } : entry) })
     showGuideStop(dayId, stop.id)
-    setNotice('已將推薦加入行程。')
   }
   function changePlace(next: TripPlace) {
     change({ places: shown.places.map(place => {
@@ -373,6 +402,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     const snapshot = warehouseSnapshot.current
     if (!canEdit || !snapshot.canEdit || recovery || conflict || snapshot.conflict || snapshot.shown !== shown || !canSchedulePlace(snapshot.shown.places.find(place => place.id === placeId))
       || !shown.days.find(day => day.id === dayId)?.stops.some(stop => stop.id === stopId && !stop.placeId)) return
+    pendingToasts.current.push({ subject:placeId, matches:trip=>trip.days.some(day=>day.id===dayId && day.stops.some(stop=>stop.id===stopId && stop.placeId===placeId)), message:'已加入行程。' })
     change({ days: shown.days.map(item => item.id === dayId ? {
       ...item, stops: item.stops.map(stop => stop.id === stopId && !stop.placeId ? { ...stop, placeId } : stop),
     } : item) })
@@ -428,6 +458,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
       ...entry, stops: entry.stops.some(item => item.id === linkedStop.id)
         ? entry.stops.map(item => item.id === linkedStop.id ? linkedStop : item) : [...entry.stops, linkedStop],
     }) : shown.days
+    pendingToasts.current.push({ subject:place.id, matches:trip=>trip.places.some(item=>item.id===place.id), message:linkedStop ? '已儲存地點並加入行程。' : '已儲存地點。' })
     change({ places: [...shown.places, place], days })
     setNewPlace(null)
     if (linkedStop && target) showGuideStop(target.id, linkedStop.id)
@@ -436,6 +467,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
   function quickAddPlace(place: TripPlace) {
     if (!canEdit || recovery || conflict || shown.places.length >= maxTripPlaces || !mapsIdentity(place.mapUrl)
       || shown.places.some(item => mapsIdentity(item.mapUrl) === mapsIdentity(place.mapUrl))) return false
+    pendingToasts.current.push({ subject:place.id, matches:trip=>trip.places.some(item=>item.id===place.id), message:'已存入倉庫。' })
     change({ places: [...shown.places, place] })
     setPlaceView(place.id)
     return true
@@ -451,27 +483,35 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     }
     const stops = shown.days.flatMap(day => day.stops.filter(stop => stop.placeId === place.id)
       .map(stop => ({ dayId: day.id, original: stop, detached: detachPlace(stop, place) })))
-    setDeletedPlace({ place, index: shown.places.findIndex(item => item.id === place.id), stops })
+    const deletion = { place, index: shown.places.findIndex(item => item.id === place.id), stops }
+    pendingToasts.current = pendingToasts.current.filter(item=>item.subject!==place.id)
+    pendingToasts.current.push({ subject:place.id, matches:trip=>!trip.places.some(item=>item.id===place.id), message:'已刪除地點。', undo:()=>{
+      if (!workspaceMounted.current || !restorePlaceRef.current(deletion)) showToast('資料已有變更，無法安全復原。',undefined,true)
+    } })
+    setDeletedPlace(deletion)
     const places = shown.places.filter(entry => entry.id !== place.id)
     const days = shown.days.map(entry => ({ ...entry, stops: entry.stops.map(stop =>
       stop.placeId === place.id ? detachPlace(stop, place) : stop) }))
     change({ places, days })
     setPlaceView(places[0]?.id ?? '')
   }
-  function restorePlace() {
-    if (!deletedPlace || !canEdit || recovery || conflict || saveInFlight.current || !canRestoreWarehousePlace(deletedPlace.place, shown.places)) return false
-    if (deletedPlace.stops.some(({ dayId, detached }) => {
+  function restorePlace(snapshot = deletedPlace) {
+    if (!snapshot || !canEdit || recovery || conflict || saveInFlight.current || !canRestoreWarehousePlace(snapshot.place, shown.places)) return false
+    if (snapshot.stops.some(({ dayId, detached }) => {
       const latest = shown.days.find(day => day.id === dayId)?.stops.find(stop => stop.id === detached.id)
       return !latest || JSON.stringify(Object.entries(latest).sort()) !== JSON.stringify(Object.entries(detached).sort())
     })) return false
     const places = [...shown.places]
-    places.splice(Math.max(0, deletedPlace.index), 0, deletedPlace.place)
+    places.splice(Math.max(0, snapshot.index), 0, snapshot.place)
     const days = shown.days.map(day => ({ ...day, stops: day.stops.map(stop =>
-      deletedPlace.stops.find(item => item.dayId === day.id && item.original.id === stop.id)?.original ?? stop) }))
+      snapshot.stops.find(item => item.dayId === day.id && item.original.id === stop.id)?.original ?? stop) }))
+    const id=snapshot.place.id
+    pendingToasts.current.push({ subject:id, matches:trip=>trip.places.some(place=>place.id===id), message:'已復原地點。' })
     change({ places, days })
-    setDeletedPlace(null)
+    setDeletedPlace(previous => previous?.place.id === snapshot.place.id ? null : previous)
     return true
   }
+  useLayoutEffect(()=>{restorePlaceRef.current=restorePlace;restoreStopRef.current=restoreStop})
   function addSuggestedPlace(suggestion: PlaceSuggestion) {
     const target = shown.days[suggestion.day]
     if (!target || target.stops.length >= 40) return
@@ -585,10 +625,14 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
       setCommitted(saved)
       if (!undo) setDayOrderUndo({ ids: previousIds, revision: saved.revision })
       setDayOrderMessage(undo ? '\u5df2\u5fa9\u539f\u884c\u7a0b\u9806\u5e8f' : '\u5df2\u8abf\u6574\u884c\u7a0b\u9806\u5e8f')
+      showToast(undo ? '已復原行程順序。' : '已調整行程順序。',undo ? undefined : { label:'復原', run:()=>{
+        if (!workspaceMounted.current || !undoDayOrderRef.current()) showToast('資料已有變更，無法安全復原。',undefined,true)
+      } })
     } catch (error) {
-      setDayOrderMessage(error instanceof Error && error.message === 'TRIP_CHANGED'
+      const message=error instanceof Error && error.message === 'TRIP_CHANGED'
         ? '\u65c5\u7a0b\u5df2\u88ab\u66f4\u65b0\uff0c\u8acb\u91cd\u8a66\u6392\u5e8f\u3002'
-        : '\u5132\u5b58\u5931\u6557\uff0c\u5df2\u6062\u5fa9\u539f\u9806\u5e8f\u3002')
+        : '\u5132\u5b58\u5931\u6557\uff0c\u5df2\u6062\u5fa9\u539f\u9806\u5e8f\u3002'
+      setDayOrderMessage(message);showToast(message,undefined,true)
     } finally {
       setPendingDayOrder(null)
       setSaving(false)
@@ -598,6 +642,16 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
   function undoDayOrder() {
     if (dayOrderUndo && canUndoDayOrder) void saveDayOrder(dayOrderUndo.ids, true)
   }
+  useLayoutEffect(()=>{
+    undoDayOrderRef.current=()=>{if (!dayOrderUndo || !canUndoDayOrder) return false;undoDayOrder();return true}
+    undoGuideRef.current=()=>{
+      if (!guideUndo || !canUndoGuide()) return false
+      const revision=current.revision
+      change({days:guideUndo.days,places:guideUndo.places})
+      pendingToasts.current.push({subject:'guide-undo',matches:trip=>trip.revision>revision,message:'已復原 AI 整理。'})
+      return true
+    }
+  })
   async function removeDay() {
     if (shown.days.length <= 1 || !await confirmAction(`刪除 Day ${dayIndex + 1} 和當天內容？`)) return
     const days = shown.days.filter(item => item.id !== day.id)
@@ -630,7 +684,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     change({ startDate: current.startDate, endDate: current.endDate })
   }
 
-  async function save(confirmShrink = false) {
+  async function save(confirmShrink = false, announce = false) {
     if (!activeDraft || saveInFlight.current || conflict || preparingCover || recovery) return
     if (!activeDraft.title.trim() || activeDraft.days.some(entry => entry.stops.some(stop => !stop.title.trim()))) {
       setSaveError('請填寫旅程名稱，以及每個行程項目的名稱。')
@@ -690,7 +744,15 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
         }
       })
       setSavedAt(new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()))
+      const completed=pendingToasts.current.filter(item=>item.matches(saved))
+      pendingToasts.current=pendingToasts.current.filter(item=>!item.matches(saved))
+      const latest=completed.at(-1)
+      const undo=[...completed].reverse().find(item=>item.undo)
+      if (latest) showToast(undo && undo!==latest ? `${latest.message} 可復原上一項操作。` : latest.message,undo?.undo ? { label:'復原', run:undo.undo } : undefined)
+      else if (announce) showToast('已儲存旅程。')
     } catch (error) {
+      if (pendingToasts.current.length || announce) showToast('儲存失敗，草稿仍保留在畫面上。',undefined,true)
+      pendingToasts.current=[]
       setSaveError(error instanceof Error && error.message === 'TRIP_CHANGED'
         ? '有旅伴先儲存了。你可先下載純文字保留草稿，再放棄修改以查看新版。'
         : '儲存失敗，草稿仍保留在畫面上。')
@@ -766,11 +828,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
         </TripToolbarMenu>
       </nav>
     </header>
-    {dayOrderMessage && <div className="gesture-toast day-order-toast" role="status"><span>{dayOrderMessage}</span>{canUndoDayOrder && <button type="button" onClick={undoDayOrder}>復原</button>}</div>}
-    {joinedNotice && <div className="panel actions" role="status">
-      <span>你已加入「{current.title}」，身分是編輯者。</span>
-      <button className="map" type="button" onClick={() => setJoinedNotice(false)}>關閉加入提示</button>
-    </div>}
+    {dayOrderMessage && saving && <p role="status">{dayOrderMessage}</p>}
     {!openSettings && canReadNicknames && accountControl.account && (
       <TripNicknameSetup tripId={trip.id} account={accountControl.account} nicknames={nicknames}/>
     )}
@@ -779,12 +837,6 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
       <button className="button" type="button" onClick={() => { setDraft(recovery); setRecovery(null) }}>繼續編輯</button>
       <button className="map" type="button" onClick={discardDraft}>放棄</button>
     </section>}
-    {guideUndo && current.revision <= guideUndo.revision && <div className="gesture-toast" role="status">
-      <span>已套用 AI 整理</span>
-      <button type="button" disabled={!canUndoGuide()} onClick={() => {
-        if (guideUndo && canUndoGuide()) change({ days: guideUndo.days, places: guideUndo.places })
-      }}>復原</button>
-    </div>}
     {isEditing && editorTool !== 'settings' && saveStatus}
     {notice && !dirty && <p role="status" className="trip-toolbar-notice">{notice}</p>}
     {splitVisible && accountControl.account && <SplitPanel trip={current} account={accountControl.account} canEdit={isOwner || member?.role=== 'edit'} nicknames={nicknames ?? noTripNicknames} dayIndex={dayIndex}/>}
@@ -801,6 +853,10 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
               resultKey: guideSnapshotKey({ days, places, destination: shown.destination }),
               committed: false,
             })
+            const revision=current.revision
+            pendingToasts.current.push({ subject:'guide', matches:trip=>trip.revision>revision, message:'已套用 AI 整理。', undo:()=>{
+              if (!workspaceMounted.current || !undoGuideRef.current()) showToast('資料已有變更，無法安全復原。',undefined,true)
+            } })
             return true
           } }} /></div>
       {placeView === null && <>
@@ -829,7 +885,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
         <button className="map" type="button" disabled={saving} onClick={cancelDateChange}>取消日期變更</button>
       </section>}
       {saveStatus}
-      <button className="button" type="button" disabled={!dirty || saving || conflict || preparingCover} onClick={() => void save(shrinking)}>
+      <button className="button" type="button" disabled={!dirty || saving || conflict || preparingCover} onClick={() => void save(shrinking,true)}>
         <Save size={17} aria-hidden="true" />{saving ? '儲存中' : shrinking ? '確認縮短並保留資料' : '儲存旅程'}
       </button>
       {accountControl.account && <TripSharingSettings trip={current} account={accountControl.account} nicknames={nicknames ?? noTripNicknames}/>}
@@ -840,7 +896,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
       </div></dialog>
       <section className="panel planner-day"><DaySwipeStage editable trip={shown} index={dayIndex} choose={swipeDay}>
         <DayCover day={day} index={dayIndex} startDate={shown.startDate} places={shown.places} total={shown.days.length} />
-        <DayEditor dayExport={shown} direct={!editMode} key={day.id} onOrderConflict={setDayOrderMessage} days={shown.days} transfer={transferStop} dayImport={aiImportEnabled ? { revision:current.revision, dayNumber:dayIndex+1, date:tripDate(shown.startDate,dayIndex), disabled:dirty || saving || !!recovery || conflict || !!pendingDayOrder, apply:applyDayImport } : undefined} navigation={<DayNavigation shown={shown} selected={day.id} choose={setSelected} reorder={canReorderDays ? ids => void saveDayOrder(ids) : undefined} editable addDay={() => addDay(shown.days.length)} orderMessage={dayOrderMessage} undoOrder={canUndoDayOrder ? undoDayOrder : undefined} ordering={!!pendingDayOrder} />} day={day} change={changeDay} places={shown.places} addPlace={addPlace} openPlace={openPlaces} editPlace={editPlaceFromStop} dayActions={<div className="actions planner-day-actions">
+        <DayEditor dayExport={shown} direct={!editMode} key={day.id} onOrderConflict={message=>{setDayOrderMessage(message);showToast(message,undefined,true)}} onStopAdded={queueStopAdded} onStopDeleted={queueStopDeleted} days={shown.days} transfer={transferStop} dayImport={aiImportEnabled ? { revision:current.revision, dayNumber:dayIndex+1, date:tripDate(shown.startDate,dayIndex), disabled:dirty || saving || !!recovery || conflict || !!pendingDayOrder, apply:applyDayImport } : undefined} navigation={<DayNavigation shown={shown} selected={day.id} choose={setSelected} reorder={canReorderDays ? ids => void saveDayOrder(ids) : undefined} editable addDay={() => addDay(shown.days.length)} ordering={!!pendingDayOrder} />} day={day} change={changeDay} places={shown.places} addPlace={addPlace} openPlace={openPlaces} editPlace={editPlaceFromStop} dayActions={<div className="actions planner-day-actions">
           <button className="map planner-secondary" type="button" disabled={shown.days.length >= maxTripDays} onClick={() => addDay(shown.days.length)}><Plus size={16} />新增一天</button>
           <button className="map planner-secondary" type="button" disabled={shown.days.length >= maxTripDays} onClick={() => addDay(dayIndex + 1)}>在這天後插入</button>
           <button className="icon-button" type="button" aria-label="將這天往前移" disabled={dayIndex === 0} onClick={() => moveDay(-1)}><ArrowUp size={17} /></button>

@@ -1,4 +1,5 @@
 import { confirmAction } from '../../shared/confirmAction'
+import { showToast } from '../../shared/toast'
 import { useEffect, useRef, useState } from 'react'
 import { Check, Clock3, UserCircle, Users, X } from 'lucide-react'
 import { closeDialog } from '../../shared/motion'
@@ -82,7 +83,7 @@ function MemberViewLink({ tripId }: { tripId:string }) {
         const value = await memberViewLink(tripId)
         if (!value) setMessage('旅程建立者尚未開啟查看連結。')
         else {
-          try { await navigator.clipboard.writeText(value); setMessage('已複製查看連結。') }
+          try { await navigator.clipboard.writeText(value); showToast('已複製查看連結。') }
           catch { setLink(value); setMessage('請選取下方連結複製。') }
         }
       } catch (error) { setMessage(error instanceof ViewLookupWait ? `查詢冷卻中，請${error.seconds ? `於 ${error.seconds} 秒後` : '稍後'}再試。` : '無法取得查看連結，請確認權限與網路後再試。') }

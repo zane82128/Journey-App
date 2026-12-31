@@ -1,4 +1,5 @@
 import { confirmAction } from '../../shared/confirmAction'
+import { showToast } from '../../shared/toast'
 import { useEffect, useState } from 'react'
 import { Copy } from 'lucide-react'
 import { backfillInvitePreview, changeShareSettings, watchShareSettings } from './tripSharing'
@@ -10,7 +11,6 @@ import type { Editor } from '../../services/sharedItinerary'
 import './tripSharing.css'
 
 function LinkRow({ label, description, url, children, masked = false }: { label:string;description:string;url:string;children:React.ReactNode;masked?:boolean }) {
-  const [copied,setCopied]=useState(false)
   const [revealed,setRevealed]=useState(false)
   return <section className="sharing-link-row">
     <h3>{label}</h3><p>{description}</p>
@@ -18,14 +18,14 @@ function LinkRow({ label, description, url, children, masked = false }: { label:
       <input aria-label={label} value={masked && !revealed && url ? '••••••••••••' : url} placeholder="連結已關閉" readOnly onFocus={event=>event.target.select()}/>
       <button className="icon-button" type="button" aria-label={`複製${label}`} disabled={!url} onClick={async event=>{
         const input=event.currentTarget.parentElement?.querySelector('input')
-        try { await navigator.clipboard.writeText(url);setCopied(true) } catch {
+        try { await navigator.clipboard.writeText(url);showToast(`已複製${label}。`) } catch {
           setRevealed(true)
+          showToast('無法複製，請手動選取連結。',undefined,true)
           requestAnimationFrame(() => { input?.focus();input?.select() })
         }
       }}><Copy size={18}/></button>
     </div>
     {masked && url && <button type="button" className="map" onClick={() => setRevealed(value => !value)}>{revealed ? '隱藏編輯連結' : '顯示編輯連結'}</button>}
-    {copied && <p role="status">已複製{label}</p>}
     {children}
   </section>
 }

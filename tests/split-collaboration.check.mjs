@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
-const base='http://127.0.0.1:4187/'
+const base=process.env.TEST_APP_URL ?? 'http://127.0.0.1:4187/'
 const browser=await chromium.launch()
 try{
  const pages=await Promise.all(['Owner','Editor','Viewer','Outsider'].map(async name=>{const context=await browser.newContext();const page=await context.newPage();await page.goto(base);const uid=await page.evaluate(async({base,name})=>{const {connection}=await import(base+'src/services/sharedItinerary.ts'),{auth,authModule}=await connection;if(!auth.emulatorConfig||!auth.app.options.projectId.startsWith('demo-'))throw Error('Demo only');const key=crypto.randomUUID();return (await authModule.signInWithCredential(auth,authModule.GoogleAuthProvider.credential(JSON.stringify({sub:key,email:key+'@example.com',email_verified:true,name})))).user.uid},{base,name});return {page,uid,name}}))

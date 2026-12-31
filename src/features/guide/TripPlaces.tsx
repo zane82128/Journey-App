@@ -79,7 +79,6 @@ export function PlacesPanel({ places, selected, select, days, showStop, editing,
   const [filter, setFilter] = useState<GuideFilter>('all')
   const [statusFilter, setStatusFilter] = useState<WarehouseStatus | 'all'>('all')
   const [highlight, setHighlight] = useState('')
-  const [undoMessage, setUndoMessage] = useState('')
   const [sort, setSort] = useState<WarehouseSort>('newest')
   const [legend, setLegend] = useState(false)
   const [nickname, setNickname] = useState('')
@@ -126,8 +125,6 @@ export function PlacesPanel({ places, selected, select, days, showStop, editing,
       requestAnimationFrame(() => { const card = document.getElementById(`trip-guide-place-${id}`); card?.focus(); card?.scrollIntoView({ block: 'center' }) })
     }} />}
     <WarehouseExport itinerary={itinerary} places={sortWarehouse(places, votes ?? [], sort)} days={days} votes={votes} />
-    {editing?.canUndoDelete && <div role="status">已刪除地點。<button className="map" type="button" onClick={() => setUndoMessage(editing.undoDelete() ? '已復原地點。' : '資料已有變更，無法安全復原。')}>復原</button></div>}
-    {undoMessage && <p role="status">{undoMessage}</p>}
     <div className="guide-filters" role="group" aria-label="依狀態篩選">{([['all','全部'],['want','想去'],['scheduled','已排入'],['visited','已去過']] as const).map(([value,label]) =>
       <button key={value} type="button" aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)}>{label}</button>)}</div>
     <div className="guide-filters" role="group" aria-label="倉庫排序">{([['newest','最新加入'],['name','名稱 A→Z'],...(votes ? [['want','最多人想去']] as const : [])] as const).map(([value,label]) =>

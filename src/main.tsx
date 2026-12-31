@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './app/App'
+import { ToastHost } from './shared/toast'
 import { validShareToken, validTripId } from './features/trips/tripSharingModels'
 import './styles/styles.css'
 import './styles/motion.css'
@@ -22,7 +23,7 @@ if (inviteId !== null || view !== null || edit !== null) {
 }
 
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode><App /><ToastHost /></StrictMode>)
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {

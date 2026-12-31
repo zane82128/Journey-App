@@ -6,6 +6,7 @@ import { sharedEnabled, type Editor } from '../../services/sharedItinerary'
 import { createTrip, deleteTrip, emptyDay, tripLink, watchOwnedTrips, tripDateRangeError, tripEndDate, tripShareLink, watchFavoriteIds, watchTrip, setTripFavorite, tripCoverSource, type Trip } from './trips'
 import { maxTripDays, tripDateRangeDays } from './tripModels'
 import AiTripImport from '../ai/AiTripImport'
+import { showToast } from '../../shared/toast'
 import { aiImportEnabled } from '../../services/aiImport'
 import { backfillMemberContact, watchMemberships } from './tripCompanions'
 import TripToolbarMenu from './TripToolbarMenu'
@@ -118,6 +119,7 @@ function NewTripDialog({ uid, actionsTarget, beforeOpen, children }: {
     try {
       const days = Array.from({ length: dayCount }, emptyDay)
       const id = await createTrip(uid, settings.title, { ...settings, days })
+      showToast('已建立旅程。')
       closeDialog(dialog, () => { window.location.hash = tripLink(id) })
     } catch {
       setCreateError('無法建立旅程，請稍後再試。')
@@ -187,7 +189,6 @@ function compareTrips(a: Trip, b: Trip, now:number) {
 }
 function TripCard({ trip, featured, now, onDelete, onUnfavorite, deleting, deleteDisabled }: {trip: Trip; featured:boolean; now:number; onDelete?: () => void; onUnfavorite?:()=>void; deleting: boolean; deleteDisabled: boolean}) {
   const status = tripStatus(trip,now)
-  const [copied,setCopied]=useState(false)
   const [share,setShare]=useState('')
   const [failed, setFailed] = useState<string[]>([])
   const customCover = tripCoverSource(trip)
@@ -206,7 +207,7 @@ function TripCard({ trip, featured, now, onDelete, onUnfavorite, deleting, delet
     </a>
     {photo?.credit && <a className="dashboard-credit" href={photo.credit} aria-label={`${photo.subject}照片來源`} title="照片來源" target="_blank" rel="noreferrer"><span>ⓘ</span></a>}
     {(trip.sharing !== 'private' || onDelete || onUnfavorite) && <TripToolbarMenu label={`${trip.title} 更多操作`} icon={<Ellipsis size={24} />}>
-      {onDelete && !trip.sharingVersion && trip.sharing !== 'private' && <button type="button" onClick={async()=>{const link=tripShareLink(trip.id);try{await navigator.clipboard.writeText(link);setCopied(true)}catch{setShare(link)}}}><Share2 size={18}/>{copied?'已複製':'複製分享連結'}</button>}
+      {onDelete && !trip.sharingVersion && trip.sharing !== 'private' && <button type="button" onClick={async()=>{const link=tripShareLink(trip.id);try{await navigator.clipboard.writeText(link);showToast('已複製分享連結。')}catch{setShare(link);showToast('無法複製，請手動選取連結。',undefined,true)}}}><Share2 size={18}/>複製分享連結</button>}
       {share && <label>分享連結<input readOnly value={share} onFocus={event=>event.target.select()}/></label>}
       {onDelete && <a href={`${tripLink(trip.id)}/settings`}><Settings2 size={18}/>旅程設定與分享</a>}
       {(onDelete || onUnfavorite) && <button type="button" disabled={deleteDisabled} onClick={event => {const menu=event.currentTarget.closest('details'); if(menu)menu.open=false;if(onDelete)onDelete();else onUnfavorite?.()}}><Trash2 size={18} />{onDelete?(deleting?'刪除中':'刪除旅程'):'取消收藏'}</button>}</TripToolbarMenu>}

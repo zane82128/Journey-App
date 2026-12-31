@@ -234,8 +234,13 @@ html[data-motion-scope="route"] .trip-toolbar-inner { view-transition-name:trip-
 .gesture-toast { position:fixed; z-index:25; bottom:calc(7.5rem + env(safe-area-inset-bottom)); left:50%; translate:-50% 0; width:min(calc(100% - 2rem),28rem); padding:.65rem 1rem; display:flex; align-items:center; gap:.75rem; background:var(--theme-text); color:white; border-radius:1rem; box-shadow:0 6px 20px #243f3544; }
 .gesture-toast span { flex:1; }
 .gesture-toast button { min-height:44px; min-width:44px; color:white; background:transparent; border:0; font-weight:700; }
+.app-toast { position:fixed; z-index:1000; bottom:calc(1rem + env(safe-area-inset-bottom)); left:50%; translate:-50% 0; width:min(calc(100vw - 2rem),28rem); padding:.65rem 1rem; display:flex; align-items:center; gap:.75rem; background:var(--theme-text); color:white; border-radius:1rem; box-shadow:0 6px 20px #243f3544; opacity:1; transform:translateY(0); pointer-events:none; transition:opacity var(--motion-standard) var(--ease-out),transform var(--motion-standard) var(--ease-out); }
+.app-toast span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.app-toast button { min-height:44px; min-width:44px; color:white; background:transparent; border:0; font-weight:700; cursor:pointer; pointer-events:auto; }
+.app-toast button:focus-visible { outline:2px solid white; outline-offset:2px; }
+@starting-style { .app-toast { opacity:0; transform:translateY(12px); } }
 @media(max-width:39.999rem) { .gesture-sheet-handle { touch-action:none; cursor:grab; } .gesture-sheet-handle::before { content:""; display:block; position:absolute; top:5px; left:calc(50% - 18px); width:36px; height:4px; border-radius:4px; background:var(--theme-haze); } }
-@media print { .gesture-actions,.gesture-toast { display:none!important; } [data-swipe-row] .planner-stop-content { translate:none!important; } }
+@media print { .gesture-actions,.gesture-toast,.app-toast { display:none!important; } [data-swipe-row] .planner-stop-content { translate:none!important; } }
 [data-swipe-row] { transition:translate var(--motion-layout) var(--ease-out); }
 [data-swipe-row]:not([data-swipe-open="true"]):not(:has([data-dragging="true"])) .gesture-actions { visibility:hidden; }
 [data-swipe-row]:not([data-swipe-open="true"]):not(:has([data-dragging="true"])) { overflow:visible; }

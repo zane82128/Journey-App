@@ -14,6 +14,7 @@ import { detachPlace, httpsLink, emptyStop, mapsLink, maxTripPlaces, placeLocati
 import TripToolbarMenu from './TripToolbarMenu'
 import AiDayImport from '../ai/AiDayImport'
 import DayExport from './DayExport'
+import { showToast } from '../../shared/toast'
 import type { DayProvenance } from './dayClipboard'
 
 const categoryIcons = {
@@ -322,9 +323,10 @@ function EditDialog({ title, close, children, dirty = false }: { title: string; 
   </dialog>
 }
 
-export function DayEditor({ day, change, places, addPlace, openPlace, editPlace, dayActions, navigation, days, transfer, onOrderConflict, dayImport, dayExport, direct = false }: {
+export function DayEditor({ day, change, places, addPlace, openPlace, editPlace, dayActions, navigation, days, transfer, onOrderConflict, onStopAdded, onStopDeleted, dayImport, dayExport, direct = false }: {
   day: TripDay; change: (day: TripDay, auto?: boolean) => void; onOrderConflict?: (message: string) => void; direct?: boolean; places?: TripPlace[]
   addPlace?: (stop: TripStop, baseStop?: TripStop) => void; openPlace?: (id: string) => void; editPlace?: (id:string)=>void; dayActions?: ReactNode; navigation?: ReactNode; days?: TripDay[]; transfer?: (stop: TripStop, target: string, position: number, copy: boolean) => void
+  onStopAdded?: (dayId:string, stop:TripStop)=>void; onStopDeleted?: (dayId:string, stop:TripStop, index:number)=>void
   dayImport?: { revision: number; dayNumber: number; date: string; disabled: boolean; apply: (revision:number, dayId:string, stops:TripStop[], mode:'append'|'replace', dayData?:{title:string;lodging:string;notes:string;stopOrder:TripDay['stopOrder'] | null}, provenance?:DayProvenance)=>Promise<void> }
   dayExport?: Trip
 }) {
@@ -334,24 +336,22 @@ export function DayEditor({ day, change, places, addPlace, openPlace, editPlace,
   const [importBase, setImportBase] = useState<{ revision:number; dayId:string; dayNumber:number; date:string; count:number; sourceTrip?:Trip } | null>(null)
   const [importText, setImportText] = useState('')
   const [exporting, setExporting] = useState(false)
-  const [copied, setCopied] = useState(false)
   const exportTrigger = useRef<HTMLElement | null>(null)
-  useEffect(() => { if (copied) { const timer=window.setTimeout(()=>setCopied(false),4000); return ()=>window.clearTimeout(timer) } },[copied])
   const list = useListMotion(day.id)
   const [revealed, setRevealed] = useSwipeReveal()
-  const [removed, setRemoved] = useState<{stop: TripStop; index: number} | null>(null)
   const [transferStop, setTransferStop] = useState<{stop: TripStop; copy: boolean} | null>(null)
-  useEffect(() => {
-    if (!removed) return
-    const timer = setTimeout(() => setRemoved(null), 7000)
-    return () => clearTimeout(timer)
-  }, [removed])
   function removeStop(stop: TripStop) {
     const index = day.stops.findIndex(item => item.id === stop.id)
     if (index < 0) return
+    onStopDeleted?.(day.id,stop,index)
     animateRemoval(document.getElementById(`trip-stop-${stop.id}`))
     change({ ...day, stops: day.stops.filter(item => item.id !== stop.id) }, direct)
-    setRemoved({ stop, index }); setRevealed(null); setSelected(null)
+    if (!onStopDeleted) showToast('已從草稿移除行程項目。',{label:'復原',run:()=>{
+      const latest=latestDay.current
+      if (!mounted.current || latest.day.id!==day.id || latest.day.stops.length>=40 || latest.day.stops.some(item=>item.id===stop.id)) { showToast('資料已有變更，無法安全復原。',undefined,true); return }
+      const stops=[...latest.day.stops];stops.splice(Math.min(index,stops.length),0,stop);latest.change({...latest.day,stops},direct)
+    }})
+    setRevealed(null); setSelected(null)
   }
   function reorder(stop: TripStop, target: number) {
     const stops = day.stops.filter(item => item.id !== stop.id)
@@ -370,6 +370,7 @@ export function DayEditor({ day, change, places, addPlace, openPlace, editPlace,
   function applyStop(stop: TripStop) {
     if (index < 0 && !isNewStop) return
     if (index < 0 && day.stops.length >= 40) return
+    if (index < 0) onStopAdded?.(day.id,stop)
     const stops = index < 0 ? [...day.stops, stop] : day.stops.map(item => item.id === stop.id ? stop : item)
     change({ ...day, stops }, direct)
     setSelected(null)
@@ -392,8 +393,7 @@ export function DayEditor({ day, change, places, addPlace, openPlace, editPlace,
       }}><Plus size={22} /><span>新增行程項目</span></button>
       {(dayImport || dayExport) && <TripToolbarMenu label="當日更多操作" icon={<Ellipsis size={21}/>}>{dayImport && <button type="button" disabled={dayImport.disabled} onClick={event=>{ event.currentTarget.closest('details')!.open=false; setImportBase({revision:dayImport.revision,dayId:day.id,dayNumber:dayImport.dayNumber,date:dayImport.date,count:day.stops.length,sourceTrip:dayExport ? { ...dayExport,days:structuredClone(dayExport.days),places:structuredClone(dayExport.places) } : undefined}) }}><Sparkles size={18}/>AI 匯入這一天</button>}{dayExport && <button type="button" onClick={event=>{const menu=event.currentTarget.closest('details')!;exportTrigger.current=menu.querySelector('summary');menu.open=false;setExporting(true)}}><FileUp size={18}/>匯出這一天</button>}</TripToolbarMenu>}
     </div>
-    {exporting && dayExport && <DayExport trip={dayExport} dayId={day.id} returnFocus={exportTrigger.current} close={()=>setExporting(false)} copied={()=>setCopied(true)} />}
-    {copied && <div className="gesture-toast" role="status">已複製這一天的行程</div>}
+    {exporting && dayExport && <DayExport trip={dayExport} dayId={day.id} returnFocus={exportTrigger.current} close={()=>setExporting(false)} copied={()=>showToast('已複製這一天的行程')} />}
     {importBase && dayImport && <AiDayImport sourceTrip={importBase.sourceTrip} targetDayId={importBase.dayId} date={importBase.date} dayNumber={importBase.dayNumber} existingCount={importBase.count} text={importText} setText={setImportText} close={()=>setImportBase(null)} manual={()=>{setImportBase(null);if(day.stops.length<40){const stop=emptyStop();setNewStopId(stop.id);setSelected(stop)}}} apply={(stops,mode,dayData,provenance)=>dayImport.apply(importBase.revision,importBase.dayId,stops,mode,dayData,provenance)} />}
     {day.stops.length > 0 && <label className="trip-stop-sort">排序<select aria-label="排序" value={day.stopOrder ?? 'time'} onChange={async event => {
       const order = event.target.value === 'manual' ? 'manual' : 'time'
@@ -416,7 +416,6 @@ export function DayEditor({ day, change, places, addPlace, openPlace, editPlace,
     )}</ol> : <p>尚未安排活動。</p>}
     {(['lodging', 'notes'] as const).map(field => <InlineDayField key={field} field={field} value={day[field]}
       apply={value => change({ ...latestDay.current.day, [field]: value }, direct)} />)}
-    {removed && !day.stops.some(item => item.id === removed.stop.id) && <div className="gesture-toast" role="status"><span>已刪除行程項目</span><button type="button" disabled={day.stops.length >= 40} onClick={() => { const stops = [...day.stops]; stops.splice(removed.index, 0, removed.stop); change({...day, stops}, direct); setRemoved(null) }}>復原</button><button type="button" aria-label="關閉通知" onClick={() => setRemoved(null)}><X size={18} /></button></div>}
     {transferStop && days && transfer && <TransferDialog source={day.id} days={days} stop={transferStop.stop} copy={transferStop.copy} close={() => setTransferStop(null)} apply={(target, position, stop) => { transfer(stop, target, position, transferStop.copy); setTransferStop(null) }} />}
     {editingDay && <DaySettingsDialog initial={day} actions={dayActions} close={() => setEditingDay(false)} apply={next => {
       change(next,direct)
@@ -562,15 +561,12 @@ export function DayDetails({ day, index, startDate, places, openPlace, navigatio
 }) {
   const [revealed, setRevealed] = useSwipeReveal()
   const [exporting,setExporting]=useState(false)
-  const [copied,setCopied]=useState(false)
   const exportTrigger=useRef<HTMLElement | null>(null)
-  useEffect(()=>{if(copied){const timer=window.setTimeout(()=>setCopied(false),4000);return()=>window.clearTimeout(timer)}},[copied])
   return <section className="planner-day-details">
     <DayCover day={day} index={index} startDate={startDate} places={places} total={total} />
     {navigation}
     {dayExport && <div className="trip-day-edit-tools"><TripToolbarMenu label="當日更多操作" icon={<Ellipsis size={21}/>}><button type="button" onClick={event=>{const menu=event.currentTarget.closest('details')!;exportTrigger.current=menu.querySelector('summary');menu.open=false;setExporting(true)}}><FileUp size={18}/>匯出這一天</button></TripToolbarMenu></div>}
-    {exporting && dayExport && <DayExport trip={dayExport} dayId={day.id} returnFocus={exportTrigger.current} close={()=>setExporting(false)} copied={()=>setCopied(true)} />}
-    {copied && <div className="gesture-toast" role="status">已複製這一天的行程</div>}
+    {exporting && dayExport && <DayExport trip={dayExport} dayId={day.id} returnFocus={exportTrigger.current} close={()=>setExporting(false)} copied={()=>showToast('已複製這一天的行程')} />}
     {day.stops.length ? <ol className="planner-timeline">{orderedStops(day).map(stop =>
       <TimelineStop key={stop.id} stop={stop} place={places.find(entry => entry.id === stop.placeId)} openPlace={openPlace} revealed={revealed?.id === stop.id ? revealed.side : 0} reveal={openPlace ? side => setRevealed(side ? {id: stop.id, side} : null) : undefined} />
     )}</ol> : <p>尚未安排活動。</p>}

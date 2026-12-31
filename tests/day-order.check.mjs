@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 
-const base = 'http://127.0.0.1:4187/'
+const base = process.env.TEST_APP_URL ?? 'http://127.0.0.1:4187/'
 const browser = await chromium.launch()
 try {
   const page = await browser.newPage({viewport:{width:390,height:844},hasTouch:true})
@@ -33,7 +33,7 @@ try {
   const swapped = [initial[1],initial[0],...initial.slice(2)]
   assert.deepEqual(await getIds(),initial)
   async function awaitSaved(ids) {
-    await dialog.getByText('\u5df2\u8abf\u6574\u884c\u7a0b\u9806\u5e8f',{exact:true}).waitFor()
+    await dialog.getByText('\u5df2\u8abf\u6574\u884c\u7a0b\u9806\u5e8f\u3002',{exact:true}).waitFor()
     await page.waitForFunction(()=>!document.querySelector('.planner-edit')?.disabled)
     assert.deepEqual(await getIds(),ids)
   }
@@ -48,7 +48,7 @@ try {
   await awaitSaved(swapped)
   // Undo restores the complete original order, including the existing day IDs.
   await dialog.getByRole('button',{name:'\u5fa9\u539f'}).click()
-  await dialog.getByText('\u5df2\u5fa9\u539f\u884c\u7a0b\u9806\u5e8f',{exact:true}).waitFor()
+  await dialog.getByText('\u5df2\u5fa9\u539f\u884c\u7a0b\u9806\u5e8f\u3002',{exact:true}).waitFor()
   assert.deepEqual(await getIds(),initial)
   // Real Chromium touch events, rather than HTML5 drag simulation.
   const cdp = await page.context().newCDPSession(page)
@@ -66,7 +66,7 @@ try {
   await rows.nth(0).locator('.trip-date-grip').focus()
   await page.keyboard.press('ArrowDown')
   await awaitSaved(initial)
-  assert.equal(await page.evaluate(()=>document.activeElement?.closest('[data-day-id]')?.getAttribute('data-day-id')),initial[1])
+  await (await import('@playwright/test')).expect.poll(()=>page.evaluate(()=>document.activeElement?.closest('[data-day-id]')?.getAttribute('data-day-id'))).toBe(initial[1])
   const cancel = await rows.nth(1).locator('.trip-date-grip').boundingBox()
   await page.mouse.move(cancel.x+cancel.width/2,cancel.y+cancel.height/2)
   await page.mouse.down()
@@ -93,7 +93,7 @@ try {
   await page.waitForTimeout(900)
   assert.ok(await dialog.locator('.trip-date-options').evaluate(e=>e.scrollTop)>0)
   await page.mouse.up()
-  await dialog.getByText('\u5df2\u8abf\u6574\u884c\u7a0b\u9806\u5e8f',{exact:true}).waitFor()
+  await dialog.getByText('\u5df2\u8abf\u6574\u884c\u7a0b\u9806\u5e8f\u3002',{exact:true}).waitFor()
   await page.waitForFunction(()=>!document.querySelector('.planner-edit')?.disabled)
   const finalOrder=await getIds()
   assert.ok(finalOrder.indexOf(initial[0])>2)

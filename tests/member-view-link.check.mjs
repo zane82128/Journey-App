@@ -126,7 +126,7 @@ try {
   await page.getByRole('button',{name:'旅伴管理'}).click()
   const dialog=page.getByRole('dialog',{name:'旅伴管理'})
   await dialog.getByRole('button',{name:'複製查看連結'}).click()
-  await expect(dialog.getByRole('status')).toHaveText('已複製查看連結。')
+  await expect(dialog.locator('.app-toast')).toContainText('已複製查看連結。')
   assert.equal(calls,actor===editor ? 2 : 1)
   assert.equal((await dbAdmin.doc(`tripViewLookupRequests/${id}`).get()).data().uid,editor.uid)
   assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),viewUrl)
@@ -137,7 +137,7 @@ try {
    const stale=Timestamp.fromMillis(Date.now()-70000)
    await dbAdmin.doc(`tripViewLookupRequests/${id}`).update({at:stale})
    await dialog.getByRole('button',{name:'複製查看連結'}).click()
-   await expect(dialog.getByRole('status')).toContainText('查詢冷卻中')
+   await expect(dialog.locator('p[role=status]')).toContainText('查詢冷卻中')
    assert.equal((await dbAdmin.doc(`tripViewLookupRequests/${id}`).get()).data().at.toMillis(),stale.toMillis())
   }
   await page.goto(viewUrl); await expect(page.getByText('查看模式',{exact:true})).toBeVisible()
