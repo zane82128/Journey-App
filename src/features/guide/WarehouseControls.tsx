@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { emptyPlace, mapsIdentity, type TripDay, type TripPlace } from '../trips/trips'
+import { emptyPlace, mapsIdentity, placeCategories, type TripDay, type TripPlace } from '../trips/trips'
 import type { WarehouseVote } from './warehouseVotes'
 
 export type WarehouseCategory = TripPlace['category'] | 'shopping'
+const exportCategoryLabels: Record<WarehouseCategory, string> = { ...placeCategories, restaurant: '美食', shopping: '購物' }
 export function warehouseCategory(place: TripPlace): WarehouseCategory { return place.warehouseCategory === 'shopping' ? 'shopping' : place.category }
 export function withWarehouseCategory(place: TripPlace, category: WarehouseCategory): TripPlace {
   const next = { ...place, category: category === 'shopping' ? 'other' as const : category }
@@ -84,7 +85,7 @@ export function WarehouseExport({ itinerary, places, days, single, votes }: { it
         const names = votes.filter(vote => vote.placeId === place.id && vote.choice === choice).map(vote => vote.name)
         return `${{ want: '想去', neutral: '普通', no: '不想去' }[choice]} ${names.length} 票${names.length ? `（${names.join('、')}）` : ''}`
       }).join('；')
-      return [place.name.trim() || '未命名地點', place.mapUrl, warehouseCategory(place) === 'shopping' ? '購物' : place.category, place.warehouseNote || '', statusLabels[warehouseStatus(place, days)], results].filter(Boolean).join(' · ')
+      return [place.name.trim() || '未命名地點', place.mapUrl, exportCategoryLabels[warehouseCategory(place)], place.warehouseNote || '', statusLabels[warehouseStatus(place, days)], results].filter(Boolean).join(' · ')
     })
     setText([single ? '' : itinerary.trim(), '想去清單', ...rows, '', '請依餐別與動線安排，優先安排想去票數高的地點，避開有人不想去的地點及既有行程；保留原始地圖連結，並回傳完整行程與未排入地點。'].filter(Boolean).join('\n'))
     setMessage('')
