@@ -328,7 +328,7 @@ function EditDialog({ title, close, children, dirty = false, onDismiss }: { titl
 export function DayEditor({ day, change, places, addPlace, openPlace, editPlace, dayActions, navigation, days, transfer, onOrderConflict, onStopAdded, onStopDeleted, onBackfill, dayImport, dayExport, direct = false }: {
   day: TripDay; change: (day: TripDay, auto?: boolean) => void; onOrderConflict?: (message: string) => void; direct?: boolean; places?: TripPlace[]
   addPlace?: (stop: TripStop, baseStop?: TripStop) => void; openPlace?: (id: string) => void; editPlace?: (id:string)=>void; dayActions?: ReactNode; navigation?: ReactNode; days?: TripDay[]; transfer?: (stop: TripStop, target: string, position: number, copy: boolean) => void
-  onBackfill?: (day:TripDay, places:TripPlace[], signal:AbortSignal)=>void
+  onBackfill?: (day:TripDay, places:TripPlace[], signal:AbortSignal, retry?:boolean)=>Promise<string>
   onStopAdded?: (dayId:string, stop:TripStop)=>void; onStopDeleted?: (dayId:string, stop:TripStop, index:number)=>void
   dayImport?: { revision: number; dayNumber: number; date: string; disabled: boolean; apply: (revision:number, dayId:string, stops:TripStop[], mode:'append'|'replace', dayData?:{title:string;lodging:string;notes:string;stopOrder:TripDay['stopOrder'] | null}, provenance?:DayProvenance)=>Promise<void> }
   dayExport?: Trip

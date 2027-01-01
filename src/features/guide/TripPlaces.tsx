@@ -87,7 +87,7 @@ export function PlacesPanel({ places, selected, select, days, showStop, editing,
       const timeout=window.setTimeout(()=>controller.abort(),6000)
       void resolveMapPin(url,controller.signal).then(pin=>{
         const latest=draftRef.current
-        if (active && !pin) setPinNotice('\u672a\u53d6\u5f97\u53ef\u9a57\u8b49\u5ea7\u6a19\uff0c\u5730\u5716\u5c07\u7565\u904e\u6b64\u5730\u9ede\uff1b\u4e0d\u5f71\u97ff\u5132\u5b58\u3002')
+        if (active && !pin) setPinNotice('未取得可確認的座標，原連結仍會保留；請檢查網路，或改用含座標的完整 Google Maps 連結。')
         if (!controller.signal.aborted && pin && latest.draft?.id===draft.id && latest.draft.mapUrl.trim()===url) latest.editing?.changeDraft({...latest.draft,mapPin:pin})
       }).finally(()=>{window.clearTimeout(timeout);if(active)setPinPending(false)})
     },350)

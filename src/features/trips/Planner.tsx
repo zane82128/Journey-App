@@ -298,18 +298,21 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
       wakePinWaiters()
     })
   }
-  async function backfillDayPins(sourceDay:TripDay,sourcePlaces:TripPlace[],signal:AbortSignal) {
+  async function backfillDayPins(sourceDay:TripDay,sourcePlaces:TripPlace[],signal:AbortSignal,retry = false):Promise<string> {
     const initial=pinContext.current
-    if (signal.aborted || !initial.canEdit || initial.conflict || initial.recovery || !initial.active || initial.day.id!==sourceDay.id) return
+    if (signal.aborted || !initial.canEdit || initial.conflict || initial.recovery || !initial.active || initial.day.id!==sourceDay.id) return ''
     const tripId=initial.shown.id
+    if (retry) {const prefix=`${tripId}:${sourceDay.id}:`;for (const key of pinAttempts.current) if(key.startsWith(prefix)) pinAttempts.current.delete(key)}
     const candidates=pinCandidates(sourceDay,sourcePlaces)
     const pins=new Map<string,MapPin>()
     const sources=[...new Set(candidates.map(candidate=>candidate.source))]
     for (const source of sources) {const pin=localCandidatePin(source);if(pin)pins.set(source,pin)}
-    const remote=sources.filter(source=>!pins.has(source) && aiImportEnabled && isShortMapsLink(source))
+    const unresolved=sources.filter(source=>!pins.has(source) && isShortMapsLink(source))
+    const remote=unresolved.filter(()=>aiImportEnabled)
       .filter(source=>!pinAttempts.current.has(`${tripId}:${sourceDay.id}:${source}`)).slice(0,40)
     const keys=remote.map(source=>`${tripId}:${sourceDay.id}:${source}`)
     keys.forEach(key=>pinAttempts.current.add(key))
+    let requestFailed=false
     for(let offset=0;offset<remote.length;offset+=10) {
       if(signal.aborted) break
       const batch=remote.slice(offset,offset+10)
@@ -321,13 +324,15 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
           const pin={lat:result.pin[0],lng:result.pin[1],sourceUrl:source}
           if(validPin(pin,source))pins.set(source,pin)
         })
-      } catch { /* Keep the original link; failed attempts are not retried on render. */ }
+      } catch { requestFailed=true /* Keep the original link; retry only on request. */ }
     }
     do {await waitForPinLayout(signal)} while (saveInFlight.current && !signal.aborted)
-    if(signal.aborted) {keys.forEach(key=>pinAttempts.current.delete(key));return}
+    if(signal.aborted) {keys.forEach(key=>pinAttempts.current.delete(key));return ''}
     const latest=pinContext.current
-    if (!latest.canEdit || latest.conflict || latest.recovery || !latest.active || latest.shown.id!==tripId || latest.day.id!==sourceDay.id || saveInFlight.current) {keys.forEach(key=>pinAttempts.current.delete(key));return}
-    if (!mergeDayPins(latest.shown,sourceDay.id,candidates,pins)) return
+    if (!latest.canEdit || latest.conflict || latest.recovery || !latest.active || latest.shown.id!==tripId || latest.day.id!==sourceDay.id || saveInFlight.current) {keys.forEach(key=>pinAttempts.current.delete(key));return ''}
+    const failed=unresolved.filter(source=>!pins.has(source)).length
+    const feedback=!aiImportEnabled && unresolved.length ? '座標解析服務尚未設定；請使用含座標的完整 Google Maps 連結。' : failed ? (requestFailed ? `有 ${failed} 個短連結無法解析；請檢查網路和登入後重試，或使用含座標的完整 Google Maps 連結。` : `有 ${failed} 個短連結未提供可確認的座標；可重試或使用含座標的完整 Google Maps 連結。`) : ''
+    if (!mergeDayPins(latest.shown,sourceDay.id,candidates,pins)) return feedback
     setDraft(previous=>{
       const current=pinContext.current
       if (signal.aborted || !current.canEdit || current.conflict || current.recovery || !current.active || current.shown.id!==tripId || current.day.id!==sourceDay.id) return previous
@@ -336,6 +341,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
       const merged=mergeDayPins(base,sourceDay.id,candidates,pins)
       return merged ? {...base,...merged} : previous
     })
+    return feedback
   }
   async function applyDayImport(revision: number, dayId: string, stops: TripStop[], mode: 'append' | 'replace', dayData?: { title:string; lodging:string; notes:string; stopOrder:TripDay['stopOrder'] | null }, provenance?: DayProvenance) {
     const snapshot = dayImportSnapshot.current

@@ -66,7 +66,7 @@ export function WarehouseQuickAdd({ places, add, duplicate }: { places: TripPlac
     const current=latest.current
     const duplicatePlace=current.places.find(item=>mapsIdentity(item.mapUrl)===key)
     if (duplicatePlace) {setError('\u9019\u500b\u9023\u7d50\u5df2\u5b58\u5728\uff0c\u5df2\u6a19\u793a\u539f\u5730\u9ede\u3002');current.duplicate(duplicatePlace.id);return}
-    setPinNotice(pin ? '' : '\u672a\u53d6\u5f97\u53ef\u9a57\u8b49\u5ea7\u6a19\uff0c\u5730\u5716\u5c07\u7565\u904e\u6b64\u5730\u9ede\uff1b\u4e0d\u5f71\u97ff\u5132\u5b58\u3002')
+    setPinNotice(pin ? '' : '未取得可確認的座標，原連結仍會保留；請檢查網路，或改用含座標的完整 Google Maps 連結。')
     pending.current = key
     setWaiting(true)
     if (!current.add(withWarehouseCategory({ ...emptyPlace(), mapUrl: url.trim(), name: name.trim(), warehouseNote: note.trim(), ...(pin ? {mapPin:pin} : {}) }, category))) {
@@ -81,6 +81,7 @@ export function WarehouseQuickAdd({ places, add, duplicate }: { places: TripPlac
     <h3 className="wide">存一個想去的地方</h3>
     <label className="wide">Google Maps 連結（必填）<input type="text" inputMode="url" value={url} onChange={event => { cancelResolution();setUrl(event.target.value); setError('') }} aria-describedby="warehouse-link-help" /></label>
     <p id="warehouse-link-help" className="wide" role={error ? 'alert' : undefined}>{error || '名稱可稍後補上。'}</p>
+    {resolving && <p className="wide" role="status">正在解析連結座標…</p>}
     {pinNotice && <p className="wide" role="status">{pinNotice}</p>}
     <label>名稱（選填）<input maxLength={120} value={name} onChange={event => {cancelResolution();setName(event.target.value)}} /></label>
     <label>分類<select value={category} onChange={event => {cancelResolution();setCategory(event.target.value as WarehouseCategory)}}>
