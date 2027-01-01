@@ -1,0 +1,6 @@
+.route-map-shell { position:relative; margin:.4rem 0; }
+.route-map { height:min(58vh, 420px); min-height:250px; border:1px solid var(--theme-border); border-radius:14px; overflow:hidden; background:var(--theme-surface-muted); z-index:0; }
+.route-map-unlock { min-height:44px; margin-bottom:.35rem; padding:.4rem .8rem; border:1px solid var(--theme-border); border-radius:1rem; background:var(--theme-surface); color:var(--theme-text); }
+.route-map-marker { display:grid; place-items:center; background:#234f3d; border:2px solid white; border-radius:50%; color:white; font-weight:700; box-shadow:0 2px 5px #0005; }
+.route-map-arrow { display:grid; place-items:center; }
+.route-map-arrow span { display:block; width:0; height:0; border-left:7px solid transparent; border-right:7px solid transparent; border-bottom:18px solid #234f3d; filter:drop-shadow(0 1px 1px white); transform-origin:center; }

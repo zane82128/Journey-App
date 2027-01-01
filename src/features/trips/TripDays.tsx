@@ -1,3 +1,4 @@
+import { resolveMapPin, validPin } from './mapPins'
 import DayRoute from './DayRoute'
 import { confirmAction } from '../../shared/confirmAction'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
@@ -298,7 +299,7 @@ export function DayNavigation({ shown, selected, choose, reorder, editable = fal
   </div>
 }
 
-function EditDialog({ title, close, children, dirty = false }: { title: string; close: () => void; dirty?: boolean; children: (finish: (action?: () => void) => void) => ReactNode }) {
+function EditDialog({ title, close, children, dirty = false, onDismiss }: { title: string; close: () => void; dirty?: boolean; onDismiss?:()=>void; children: (finish: (action?: () => void) => void) => ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const element = dialog.current
@@ -310,7 +311,7 @@ function EditDialog({ title, close, children, dirty = false }: { title: string; 
     return () => { if (element?.open) element.close();Object.assign(body.style,previous);window.scrollTo({top:y,behavior:'instant'}) }
   }, [])
   const finish = (action = close) => closeDialog(dialog.current, action)
-  const dismiss = async () => { if (!dirty || await confirmAction('放棄未確認的修改？')) finish() }
+  const dismiss = async () => { if (!dirty || await confirmAction('放棄未確認的修改？')) {onDismiss?.();finish()} }
   return <dialog ref={dialog} className="trip-edit-dialog motion-dialog floating-editor" aria-label={title} onCancel={event => {
     event.preventDefault()
     dismiss()
@@ -368,12 +369,29 @@ export function DayEditor({ day, change, places, addPlace, openPlace, editPlace,
   useLayoutEffect(() => { latestDay.current = { day, change } }, [day, change])
   const index = day.stops.findIndex(stop => stop.id === selected?.id)
   const isNewStop = index < 0 && !!selected && selected.id === newStopId
-  function applyStop(stop: TripStop) {
-    if (index < 0 && !isNewStop) return
-    if (index < 0 && day.stops.length >= 40) return
-    if (index < 0) onStopAdded?.(day.id,stop)
-    const stops = index < 0 ? [...day.stops, stop] : day.stops.map(item => item.id === stop.id ? stop : item)
-    change({ ...day, stops }, direct)
+  function applyStop(edited: TripStop) {
+    const latest=latestDay.current
+    const base=selected
+    if (!mounted.current || !base || latest.day.id!==day.id) {setSelected(null);return}
+    const current=latest.day.stops.find(item=>item.id===base.id)
+    const creating=base.id===newStopId
+    if ((!creating && !current) || (creating && (current || latest.day.stops.length>=40))) {
+      showToast('\u884c\u7a0b\u5df2\u66f4\u65b0\uff0c\u8acb\u91cd\u65b0\u7de8\u8f2f\u3002',undefined,true);setSelected(null);return
+    }
+    const merged:TripStop={...(current ?? edited)}
+    const fields=['title','time','location','note','mapUrl','placeId','category','mapPin'] as const
+    for (const field of fields) {
+      const before=JSON.stringify(base[field]),next=JSON.stringify(edited[field]),now=JSON.stringify(current?.[field])
+      if (before===next) continue
+      if (current && now!==before && now!==next) {showToast('\u884c\u7a0b\u5df2\u66f4\u65b0\uff0c\u8acb\u91cd\u65b0\u7de8\u8f2f\u3002',undefined,true);setSelected(null);return}
+      if (edited[field]===undefined) Reflect.deleteProperty(merged,field)
+      else Object.assign(merged,{[field]:edited[field]})
+    }
+    const source=(merged.mapUrl || merged.location).trim()
+    if (merged.mapPin && !validPin(merged.mapPin,source)) delete merged.mapPin
+    if (creating) onStopAdded?.(latest.day.id,merged)
+    const stops=creating ? [...latest.day.stops,merged] : latest.day.stops.map(item=>item.id===merged.id ? merged : item)
+    latest.change({...latest.day,stops},direct)
     setSelected(null)
   }
   function moveStop(stop: TripStop, offset: number) {
@@ -496,6 +514,29 @@ function StopEditorDialog({ initial, places, isNew, close, apply, moveUp, moveDo
   addPlace: (stop: TripStop) => void; openPlace: (stop: TripStop) => void
 }) {
   const [stop, setStop] = useState(initial)
+  const [resolvingPin,setResolvingPin]=useState(false)
+  const pinRequest=useRef<AbortController | null>(null)
+  const applyRef=useRef(apply)
+  useLayoutEffect(()=>{applyRef.current=apply},[apply])
+  useLayoutEffect(()=>()=>{pinRequest.current?.abort();pinRequest.current=null},[])
+  function cancelPin() {pinRequest.current?.abort();pinRequest.current=null;setResolvingPin(false)}
+  async function finishWithPin(finish:(action?:()=>void)=>void) {
+    if (pinRequest.current) return
+    const candidate={...stop}
+    const source=(candidate.mapUrl || candidate.location).trim()
+    if (candidate.placeId!==initial.placeId) delete candidate.mapPin
+    if (validPin(candidate.mapPin,source)) {finish(()=>applyRef.current(candidate));return}
+    delete candidate.mapPin
+    if (!source || candidate.placeId) {finish(()=>applyRef.current(candidate));return}
+    const controller=new AbortController();pinRequest.current=controller;setResolvingPin(true)
+    const timer=window.setTimeout(()=>controller.abort(),6000)
+    const pin=await resolveMapPin(source,controller.signal)
+    window.clearTimeout(timer)
+    if (pinRequest.current!==controller) return
+    pinRequest.current=null;setResolvingPin(false)
+    if (pin) candidate.mapPin=pin
+    finish(()=>applyRef.current(candidate))
+  }
   const parsed = parseStopTime(initial.time)
   const legacyTime = !!initial.time && (!parsed || (!!parsed.end && parsed.end < parsed.start))
   const [start, setStart] = useState(legacyTime ? '' : parsed?.start ?? '')
@@ -504,14 +545,14 @@ function StopEditorDialog({ initial, places, isNew, close, apply, moveUp, moveDo
   const hhmm = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/
   const invalidTime = (start !== '' && !hhmm.test(start)) || (end !== '' && (!hhmm.test(end) || !start || end < start))
   const category = stopCategory(stop, places?.find(place => place.id === stop.placeId))
-  function edit(values: Partial<TripStop>) { setStop(previous => ({ ...previous, ...values })) }
+  function edit(values: Partial<TripStop>) { if(pinRequest.current)cancelPin();setStop(previous => ({ ...previous, ...values })) }
   function setTime(nextStart: string, nextEnd: string) {
     setStart(nextStart)
     setEnd(nextEnd)
     setTimeEdited(true)
     edit({ time: nextEnd ? `${nextStart}–${nextEnd}` : nextStart })
   }
-  return <EditDialog title={isNew ? '新增行程項目' : '編輯行程項目'} close={close} dirty={stop !== initial}>{finish => <>
+  return <EditDialog title={isNew ? '新增行程項目' : '編輯行程項目'} close={close} onDismiss={cancelPin} dirty={stop !== initial}>{finish => <>
       <div className="activity-editor-fields form-grid">
         <label className="wide activity-title-field"><span><CategoryIcon category={category} title={stop.title}/>項目名稱</span><input maxLength={120} value={stop.title} onChange={e => edit({ title: e.target.value })} /></label>
         <label>開始時間（選填）<input type="text" placeholder="HH:mm" maxLength={5} value={start} onChange={e => setTime(e.target.value, end)} /><small>留空表示未定</small></label>
@@ -520,6 +561,7 @@ function StopEditorDialog({ initial, places, isNew, close, apply, moveUp, moveDo
         {invalidTime && <p className="wide" role="alert">請使用 24 小時制（例如 09:30）。結束時間須在同一天且不早於開始。</p>}
         <label>行程類別<select value={isStopCategory(stop.category) ? stop.category : ''} onChange={e => {
           const value = e.target.value
+          if(pinRequest.current)cancelPin()
           if (isStopCategory(value)) edit({ category: value })
           else setStop(previous => { const next = { ...previous }; delete next.category; return next })
         }}>
@@ -530,30 +572,31 @@ function StopEditorDialog({ initial, places, isNew, close, apply, moveUp, moveDo
           <label>從旅程資料帶入<select value={places.some(place => place.id === stop.placeId) ? stop.placeId : ''} onChange={e => {
             const previous = places.find(place => place.id === stop.placeId)
             const next = e.target.value
+            if(pinRequest.current)cancelPin()
             setStop(item => next ? { ...item, placeId: next } : previous ? detachPlace(item, previous) : item)
           }}>
             <option value="">使用文字地點</option>
             {places.map(place => <option key={place.id} value={place.id}>{place.name || '未命名地點'}</option>)}
           </select></label>
           {stop.placeId && places.some(place => place.id === stop.placeId)
-            ? <button type="button" className="map planner-secondary" disabled={invalidTime} onClick={() => finish(() => openPlace(stop))} aria-label="編輯地點資料" title="編輯地點資料"><Pencil size={18}/></button>
-            : <button type="button" className="map planner-secondary" onClick={() => finish(() => addPlace(stop))} disabled={invalidTime || places.length >= maxTripPlaces} aria-label="新增地點資料" title="新增地點資料"><Plus size={20}/></button>}
+            ? <button type="button" className="map planner-secondary" disabled={invalidTime || resolvingPin} onClick={() => finish(() => openPlace(stop))} aria-label="編輯地點資料" title="編輯地點資料"><Pencil size={18}/></button>
+            : <button type="button" className="map planner-secondary" onClick={() => finish(() => addPlace(stop))} disabled={invalidTime || resolvingPin || places.length >= maxTripPlaces} aria-label="新增地點資料" title="新增地點資料"><Plus size={20}/></button>}
         </div>}
         {!places?.some(place => place.id === stop.placeId) && <label className="wide">地點名稱<input maxLength={160} value={stop.location} onChange={e => edit({ location: e.target.value })} /></label>}
         <label className="wide">項目備註<textarea maxLength={600} value={stop.note} onChange={e => edit({ note: e.target.value })} /></label>
       </div>
-    {transfer && <div className="actions activity-transfer"><button type="button" className="map planner-secondary" disabled={invalidTime} onClick={() => finish(() => transfer(false,stop))}><CalendarDays size={18} />移動日期</button><button type="button" className="map planner-secondary" disabled={invalidTime} onClick={() => finish(() => transfer(true,stop))}><Copy size={18} />複製</button></div>}
+    {transfer && <div className="actions activity-transfer"><button type="button" className="map planner-secondary" disabled={invalidTime || resolvingPin} onClick={() => finish(() => transfer(false,stop))}><CalendarDays size={18} />移動日期</button><button type="button" className="map planner-secondary" disabled={invalidTime || resolvingPin} onClick={() => finish(() => transfer(true,stop))}><Copy size={18} />複製</button></div>}
     <div className="trip-edit-footer">
       {!isNew && <div className="actions trip-edit-order">
-        <button className="icon-button" type="button" aria-label="上移項目" disabled={invalidTime || !moveUp} onClick={() => finish(() => moveUp?.(stop))}><ArrowUp size={20} /></button>
-        <button className="icon-button" type="button" aria-label="下移項目" disabled={invalidTime || !moveDown} onClick={() => finish(() => moveDown?.(stop))}><ArrowDown size={20} /></button>
+        <button className="icon-button" type="button" aria-label="上移項目" disabled={invalidTime || resolvingPin || !moveUp} onClick={() => finish(() => moveUp?.(stop))}><ArrowUp size={20} /></button>
+        <button className="icon-button" type="button" aria-label="下移項目" disabled={invalidTime || resolvingPin || !moveDown} onClick={() => finish(() => moveDown?.(stop))}><ArrowDown size={20} /></button>
 
       </div>}
-      <button className="map planner-secondary" type="button" onClick={() => finish()}>取消</button>
-      <button className="button" type="button" disabled={invalidTime || !stop.title.trim()} onClick={() => finish(() => apply(stop))}>完成</button>
+      <button className="map planner-secondary" type="button" onClick={() => {cancelPin();finish()}}>取消</button>
+      <button className="button" type="button" disabled={invalidTime || !stop.title.trim() || resolvingPin} onClick={() => void finishWithPin(finish)}>完成</button>
     </div>
     {remove && <div className="trip-edit-danger">
-      <button className="map trip-remove-stop" type="button" onClick={() => finish(remove)}><Trash2 size={18}/>刪除項目</button>
+      <button className="map trip-remove-stop" type="button" disabled={resolvingPin} onClick={() => finish(remove)}><Trash2 size={18}/>刪除項目</button>
     </div>}
   </>}</EditDialog>
 }

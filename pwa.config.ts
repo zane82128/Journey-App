@@ -10,7 +10,7 @@ export function pwa(): Plugin {
     generateBundle(_, bundle) {
       const files = ['index.html', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
         ...readdirSync('public/images').filter(name => name.endsWith('.webp')).map(name => 'images/' + name),
-        ...Object.keys(bundle).filter(name => /\.(js|css)$/.test(name))]
+        ...Object.keys(bundle).filter(name => /\.(js|css)$/.test(name) && !/^assets\/DayRouteMap-/.test(name))]
       const revision = createHash('sha256').update(files.join('\n') + Date.now()).digest('hex').slice(0, 16)
       this.emitFile({
         type: 'asset',

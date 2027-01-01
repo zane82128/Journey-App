@@ -17,7 +17,7 @@ export function tripShareLink(id: string) {
 export type Sharing = keyof typeof sharingLabels
 export interface TripStop {
   id: string; title: string; time: string; location: string; note: string
-  placeId?: string; mapUrl?: string; category?: StopCategory
+  placeId?: string; mapUrl?: string; category?: StopCategory; mapPin?: MapPin
 }
 
 export function mergeStopForPlace(base: TripStop, edited: TripStop, latest: TripStop, placeId: string) {
@@ -40,12 +40,14 @@ export const guideStatuses = {
 } as const
 export type GuideStatus = keyof typeof guideStatuses
 export type GuideKind = 'region' | 'scheduled' | 'recommendation'
+export interface MapPin { lat: number; lng: number; sourceUrl: string }
 export interface TripPlace {
   id: string; name: string; category: keyof typeof placeCategories
   address: string; mapUrl: string; imageUrl: string; photoSource: string
   description?: string; websiteUrl?: string; photoCreditUrl?: string; researchSourceUrl?: string
   guideKind?: GuideKind; guideStatus?: GuideStatus; guidePhotoStatus?: GuideStatus; guideKey?: string; guideDayIds?: string[]; guideArea?: string
   warehouseNote?: string; visited?: boolean; warehouseAddedAt?: string; warehouseCategory?: 'shopping'
+  mapPin?: MapPin
   guideEvidence?: string
   guideTarget?: string; guidePendingSuggestion?: boolean
 }

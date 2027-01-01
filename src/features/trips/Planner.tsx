@@ -465,10 +465,11 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     else setPlaceView(place.id)
   }
   function quickAddPlace(place: TripPlace) {
-    if (!canEdit || recovery || conflict || shown.places.length >= maxTripPlaces || !mapsIdentity(place.mapUrl)
-      || shown.places.some(item => mapsIdentity(item.mapUrl) === mapsIdentity(place.mapUrl))) return false
+    const snapshot=warehouseSnapshot.current
+    if (!snapshot.canEdit || recovery || snapshot.conflict || snapshot.shown.places.length >= maxTripPlaces || !mapsIdentity(place.mapUrl)
+      || snapshot.shown.places.some(item => mapsIdentity(item.mapUrl) === mapsIdentity(place.mapUrl))) return false
     pendingToasts.current.push({ subject:place.id, matches:trip=>trip.places.some(item=>item.id===place.id), message:'已存入倉庫。' })
-    change({ places: [...shown.places, place] })
+    change({ places: [...snapshot.shown.places, place] })
     setPlaceView(place.id)
     return true
   }

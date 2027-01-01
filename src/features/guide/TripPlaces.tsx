@@ -1,3 +1,4 @@
+import { localMapPin, resolveMapPin } from '../trips/mapPins'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, CalendarDays, ChevronRight, Image, MapPin, Plus, Trash2, X, Search, LayoutGrid, Map, Landmark, Utensils, BedDouble, Ellipsis, ShoppingBag, Tag, Smile, Meh, Frown } from 'lucide-react'
 import { aiImportEnabled, researchPlace, type PublicPlaceCandidate } from '../../services/aiImport'
@@ -72,6 +73,26 @@ export function PlacesPanel({ places, selected, select, days, showStop, editing,
     applyGuide: (days: TripDay[], places: TripPlace[], inputKey: string) => boolean; addRecommendation: (place: TripPlace, dayId: string, time?: string) => void }
 }) {
   const draft = editing?.draft
+  const draftRef=useRef({draft,editing})
+  useLayoutEffect(()=>{draftRef.current={draft,editing}})
+  const [pinPending,setPinPending]=useState(false)
+  const [pinNotice,setPinNotice]=useState('')
+  useEffect(()=>{
+    const url=draft?.mapUrl.trim() ?? ''
+    if (!draft || !url) {setPinPending(false);setPinNotice('');return}
+    const controller=new AbortController()
+    let active=true
+    setPinPending(true);setPinNotice('')
+    const timer=window.setTimeout(()=>{
+      const timeout=window.setTimeout(()=>controller.abort(),6000)
+      void resolveMapPin(url,controller.signal).then(pin=>{
+        const latest=draftRef.current
+        if (active && !pin) setPinNotice('\u672a\u53d6\u5f97\u53ef\u9a57\u8b49\u5ea7\u6a19\uff0c\u5730\u5716\u5c07\u7565\u904e\u6b64\u5730\u9ede\uff1b\u4e0d\u5f71\u97ff\u5132\u5b58\u3002')
+        if (!controller.signal.aborted && pin && latest.draft?.id===draft.id && latest.draft.mapUrl.trim()===url) latest.editing?.changeDraft({...latest.draft,mapPin:pin})
+      }).finally(()=>{window.clearTimeout(timeout);if(active)setPinPending(false)})
+    },350)
+    return ()=>{active=false;window.clearTimeout(timer);controller.abort()}
+  },[draft?.id,draft?.mapUrl])
   const place = draft ?? places.find(entry => entry.id === selected)
   const changePlace = draft ? editing?.changeDraft : editing?.change
   const [editorOpen, setEditorOpen] = useState(false)
@@ -162,13 +183,14 @@ export function PlacesPanel({ places, selected, select, days, showStop, editing,
           onChange={e => changePlace({ ...place, websiteUrl: e.target.value })} /></label>
         <label className="wide">倉庫備註<input maxLength={600} value={place.warehouseNote ?? ''} onChange={e => changePlace({ ...place, warehouseNote: e.target.value })} /></label>
         <label className="wide">地址<input maxLength={160} value={place.address} onChange={e => changePlace({ ...place, address: e.target.value })} /></label>
-        <label className="wide">Google Maps 連結<input type="url" maxLength={2048} value={place.mapUrl} onChange={e => changePlace({ ...place, mapUrl: e.target.value })} /></label>
+        <label className="wide">Google Maps 連結<input type="url" maxLength={2048} value={place.mapUrl} onChange={e => { const mapUrl=e.target.value;const next={...place,mapUrl};delete next.mapPin;const pin=localMapPin(mapUrl);if(pin)next.mapPin=pin;changePlace(next) }} /></label>
+        {draft && pinNotice && <p className="wide" role="status">{pinNotice}</p>}
         <label className="wide">圖片網址<input type="url" maxLength={2048} value={place.imageUrl} onChange={e => changePlace({ ...place, imageUrl: e.target.value, guidePhotoStatus: e.target.value.trim() ? 'confirmed' : 'pending', photoCreditUrl: '', photoSource: place.photoCreditUrl ? '' : place.photoSource })} /></label>
         <label className="wide">照片來源<input maxLength={160} value={place.photoSource} onChange={e => changePlace({ ...place, photoSource: e.target.value })} /></label>
         <div className="wide actions">
           {(place.name.trim() || mapsLink(place.mapUrl)) && <MapLink query={[place.name, place.address].filter(Boolean).join(' ')} url={place.mapUrl} />}
           {draft ? <><button type="button" className="map" onClick={editing.cancelDraft}>取消</button>
-            <button type="button" className="button" disabled={!place.name.trim()} onClick={editing.saveDraft}>儲存地點</button></>
+            <button type="button" className="button" disabled={!place.name.trim() || pinPending} onClick={editing.saveDraft}>儲存地點</button></>
             : <button type="button" className="map planner-card-delete" onClick={() => editing.remove(place)}><Trash2 size={16} />刪除地點</button>}
           {editing.count(place.id) > 0 && <span>{editing.count(place.id)} 個行程項目使用此地點</span>}
         </div>

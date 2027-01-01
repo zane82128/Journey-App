@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { resolveMapPin } from '../trips/mapPins'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { emptyPlace, mapsIdentity, placeCategories, type TripDay, type TripPlace } from '../trips/trips'
 import type { WarehouseVote } from './warehouseVotes'
 
@@ -24,7 +25,14 @@ export function WarehouseQuickAdd({ places, add, duplicate }: { places: TripPlac
   const [category, setCategory] = useState<WarehouseCategory>('other')
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
+  const latest=useRef({places,add,duplicate})
+  useLayoutEffect(()=>{latest.current={places,add,duplicate}},[places,add,duplicate])
   const pending = useRef('')
+  const resolveAbort = useRef<AbortController | null>(null)
+  const [resolving,setResolving] = useState(false)
+  const [pinNotice,setPinNotice] = useState('')
+  useLayoutEffect(()=>()=>{resolveAbort.current?.abort();resolveAbort.current=null},[])
+  function cancelResolution() { resolveAbort.current?.abort();resolveAbort.current=null;setResolving(false);setPinNotice('') }
   const [waiting, setWaiting] = useState(false)
   useEffect(() => {
     if (!pending.current || !places.some(place => mapsIdentity(place.mapUrl) === pending.current)) return
@@ -41,16 +49,27 @@ export function WarehouseQuickAdd({ places, add, duplicate }: { places: TripPlac
     }, 2000)
     return () => window.clearTimeout(timer)
   }, [waiting])
-  function submit(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault()
     const key = mapsIdentity(url)
     if (pending.current) { setError('正在新增地點，請稍候。'); return }
     if (!key) { setError('請貼上有效的 Google Maps 連結。'); return }
     const existing = places.find(place => mapsIdentity(place.mapUrl) === key)
     if (existing) { setError('這個連結已存在，已標示原地點。'); duplicate(existing.id); return }
+    if (resolveAbort.current) return
+    const abort=new AbortController();resolveAbort.current=abort;setResolving(true)
+    const timer=window.setTimeout(()=>abort.abort(),6000)
+    const pin=await resolveMapPin(url,abort.signal)
+    window.clearTimeout(timer)
+    if (resolveAbort.current!==abort) return
+    resolveAbort.current=null;setResolving(false)
+    const current=latest.current
+    const duplicatePlace=current.places.find(item=>mapsIdentity(item.mapUrl)===key)
+    if (duplicatePlace) {setError('\u9019\u500b\u9023\u7d50\u5df2\u5b58\u5728\uff0c\u5df2\u6a19\u793a\u539f\u5730\u9ede\u3002');current.duplicate(duplicatePlace.id);return}
+    setPinNotice(pin ? '' : '\u672a\u53d6\u5f97\u53ef\u9a57\u8b49\u5ea7\u6a19\uff0c\u5730\u5716\u5c07\u7565\u904e\u6b64\u5730\u9ede\uff1b\u4e0d\u5f71\u97ff\u5132\u5b58\u3002')
     pending.current = key
     setWaiting(true)
-    if (!add(withWarehouseCategory({ ...emptyPlace(), mapUrl: url.trim(), name: name.trim(), warehouseNote: note.trim() }, category))) {
+    if (!current.add(withWarehouseCategory({ ...emptyPlace(), mapUrl: url.trim(), name: name.trim(), warehouseNote: note.trim(), ...(pin ? {mapPin:pin} : {}) }, category))) {
       pending.current = ''
       setWaiting(false)
       setError('無法新增，請確認最新旅程或地點數量。')
@@ -60,15 +79,16 @@ export function WarehouseQuickAdd({ places, add, duplicate }: { places: TripPlac
   }
   return <form className="warehouse-quick form-grid" aria-label="新增想去地點" onSubmit={submit}>
     <h3 className="wide">存一個想去的地方</h3>
-    <label className="wide">Google Maps 連結（必填）<input type="text" inputMode="url" value={url} onChange={event => { setUrl(event.target.value); setError('') }} aria-describedby="warehouse-link-help" /></label>
+    <label className="wide">Google Maps 連結（必填）<input type="text" inputMode="url" value={url} onChange={event => { cancelResolution();setUrl(event.target.value); setError('') }} aria-describedby="warehouse-link-help" /></label>
     <p id="warehouse-link-help" className="wide" role={error ? 'alert' : undefined}>{error || '名稱可稍後補上。'}</p>
-    <label>名稱（選填）<input maxLength={120} value={name} onChange={event => setName(event.target.value)} /></label>
-    <label>分類<select value={category} onChange={event => setCategory(event.target.value as WarehouseCategory)}>
+    {pinNotice && <p className="wide" role="status">{pinNotice}</p>}
+    <label>名稱（選填）<input maxLength={120} value={name} onChange={event => {cancelResolution();setName(event.target.value)}} /></label>
+    <label>分類<select value={category} onChange={event => {cancelResolution();setCategory(event.target.value as WarehouseCategory)}}>
       <option value="other">其他</option><option value="restaurant">餐廳</option><option value="attraction">景點</option><option value="shopping">購物</option><option value="lodging">住宿</option>
     </select></label>
-    <label className="wide">備註（選填）<input maxLength={600} value={note} onChange={event => setNote(event.target.value)} /></label>
+    <label className="wide">備註（選填）<input maxLength={600} value={note} onChange={event => {cancelResolution();setNote(event.target.value)}} /></label>
     <p className="wide">持有旅程檢視連結的人可查看備註。</p>
-    <button className="button" type="submit" disabled={waiting}>{waiting ? '正在新增…' : '存入倉庫'}</button>
+    <button className="button" type="submit" disabled={waiting || resolving}>{waiting || resolving ? '正在新增…' : '存入倉庫'}</button>
   </form>
 }
 
