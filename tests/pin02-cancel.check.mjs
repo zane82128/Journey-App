@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { initializeApp,deleteApp } from 'firebase-admin/app'
+import { getFirestore } from 'firebase-admin/firestore'
+import { chromium,expect } from '@playwright/test'
+const base=process.env.WAREHOUSE_TEST_URL,port=Number(process.env.WAREHOUSE_FIRESTORE_PORT||8181)
+if(!base||process.env.FIRESTORE_EMULATOR_HOST!==`127.0.0.1:${port}`)throw Error('isolated emulator only')
+const app=initializeApp({projectId:'demo-warehouse'}),db=getFirestore(app),browser=await chromium.launch()
+try {
+ const page=await browser.newPage({viewport:{width:360,height:800},reducedMotion:'reduce'});await page.goto(base)
+ const uid=await page.evaluate(async base=>{const {auth,authModule}=await(await import(base+'src/services/sharedItinerary.ts')).connection;if(!auth.emulatorConfig||auth.app.options.projectId!=='demo-warehouse')throw Error('demo only');const sub=crypto.randomUUID();await authModule.signInWithCredential(auth,authModule.GoogleAuthProvider.credential(JSON.stringify({sub,email:sub+'@example.com',email_verified:true,name:'Tester'})));return auth.currentUser.uid},base)
+ const id=randomBytes(10).toString('hex'),id2=randomBytes(10).toString('hex'),url='https://maps.app.goo.gl/slowtest9',stop=(id,location)=>({id,title:id,time:'09:00',location,note:''}),days=[{id:'same-day',title:'First',lodging:'',notes:'',stops:[stop('slow',url)]},{id:'second',title:'Second',lodging:'',notes:'',stops:[stop('plain','1 Main Street')]}]
+ for (const [key,tripDays] of [[id,days],[id2,[{...days[0],stops:[stop('plain2','2 Main Street')]}]]]) {await db.doc(`trips/${key}`).set({owner:uid,title:'PIN-02 cancel',destination:'',startDate:'2027-01-01',sharing:'private',sharingVersion:2,revision:1,days:tripDays,places:[]});await db.doc(`tripShareSettings/${key}`).set({viewLinkToken:null,editLinkToken:null,revision:1})}
+ const releases=[];let calls=0
+ await page.route('**/parse-places',async route=>{calls++;let release;const gate=new Promise(r=>{release=r});releases.push(release);await gate;try {await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({places:[{link:url,status:'place',title:'',address:'',pin:[21,105]}]})})}catch{}})
+ const toggle=page.getByRole('checkbox',{name:'\u986f\u793a\u4eca\u65e5\u8def\u7dda'});await page.goto(base+'#trip/'+id);await toggle.check();await expect.poll(()=>calls).toBe(1);await toggle.uncheck();releases[0]();await page.waitForTimeout(900);assert.equal((await db.doc(`trips/${id}`).get()).data().revision,1)
+ await toggle.check();await expect.poll(()=>calls).toBe(2);await page.getByRole('button',{name:'\u4e0b\u4e00\u5929'}).click();releases[1]();await page.waitForTimeout(900);assert.equal((await db.doc(`trips/${id}`).get()).data().revision,1)
+ await page.getByRole('button',{name:'\u4e0a\u4e00\u5929'}).click();await expect.poll(()=>calls).toBe(3);await page.goto(base+'#trip/'+id2);await expect(page.getByText('plain2',{exact:true}).first()).toBeVisible();releases[2]();await page.waitForTimeout(900);assert.equal((await db.doc(`trips/${id}`).get()).data().revision,1);assert.equal((await db.doc(`trips/${id2}`).get()).data().revision,1)
+ const editor=await browser.newPage({viewport:{width:360,height:800}});await editor.goto(base);const editorUid=await editor.evaluate(async base=>{const {auth,authModule}=await(await import(base+'src/services/sharedItinerary.ts')).connection;const sub=crypto.randomUUID();await authModule.signInWithCredential(auth,authModule.GoogleAuthProvider.credential(JSON.stringify({sub,email:sub+'@example.com',email_verified:true,name:'Editor'})));return auth.currentUser.uid},base)
+ const member=db.doc(`tripMembers/${id}_${editorUid}`);await member.set({tripId:id,uid:editorUid,role:'edit',name:'Editor',photo:''});let editorRelease,editorStarted=0;const editorGate=new Promise(r=>{editorRelease=r});await editor.route('**/parse-places',async route=>{editorStarted++;await editorGate;try {await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({places:[{link:url,status:'place',title:'',address:'',pin:[21,105]}]})})}catch{}})
+ await editor.goto(base+'#trip/'+id);await editor.getByRole('checkbox',{name:'\u986f\u793a\u4eca\u65e5\u8def\u7dda'}).check();await expect.poll(()=>editorStarted).toBe(1);await member.update({role:'view'});await expect(editor.locator('.planner-edit')).toHaveCount(0);editorRelease();await editor.waitForTimeout(900);assert.equal((await db.doc(`trips/${id}`).get()).data().revision,1)
+ console.log('PASS PIN-02 abort on close, day switch and trip switch and permission revocation')
+}finally{await browser.close();await deleteApp(app)}

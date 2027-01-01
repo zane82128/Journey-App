@@ -1,5 +1,5 @@
 ﻿import { parsePlaceLinks } from '../../services/aiImport'
-import { mapsLink, type MapPin, type TripDay, type TripPlace } from './tripModels'
+import { isShortMapsLink, mapsLink, type MapPin, type TripDay, type TripPlace } from './tripModels'
 
 export function validPin(pin: unknown, sourceUrl: string): pin is MapPin {
   if (!pin || typeof pin !== 'object') return false
@@ -29,10 +29,9 @@ export async function resolveMapPin(raw:string, signal:AbortSignal):Promise<MapP
   const sourceUrl=raw.trim(),local=localMapPin(sourceUrl)
   if (local) return local
   try {
-    const url=new URL(sourceUrl)
-    if (url.hostname!=='maps.app.goo.gl' || !mapsLink(sourceUrl)) return
+    if (!isShortMapsLink(sourceUrl)) return
     const [result]=await parsePlaceLinks([sourceUrl],signal)
-    if (signal.aborted || result?.link!==sourceUrl || result.status!=='place' || !Array.isArray(result.pin) || result.pin.length!==2) return
+    if (signal.aborted || result?.link!==sourceUrl || !['place','search','unresolved'].includes(result.status) || !Array.isArray(result.pin) || result.pin.length!==2) return
     const pin={lat:result.pin[0],lng:result.pin[1],sourceUrl}
     return validPin(pin,sourceUrl) ? pin : undefined
   } catch { return }

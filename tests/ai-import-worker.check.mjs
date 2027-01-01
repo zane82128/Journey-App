@@ -143,6 +143,7 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
       assert.equal(init.redirect, 'manual')
       return Response.json({ query: { pages: [{ pageid: 42, title: 'Hoan Kiem Lake', extract: 'A lake in Hanoi.', pageimage: 'Lake.jpg' }] } })
     }
+    if (new URL(url).hostname === 'www.google.com' && init.method === 'HEAD') return new Response(null, { status: 200 })
     if (new URL(url).hostname === 'maps.app.goo.gl') {
       mapsCalls++
       assert.equal(url.href, mapsLink)
@@ -232,7 +233,7 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
   assert.deepEqual(parsed.map(x=>x.link),direct)
   assert.deepEqual(parsed.map(x=>x.status),['place','place','search','place','place','invalid'])
   assert.deepEqual(parsed[0].pin,[21.03,105.85])
-  assert.equal(parsed[1].pin,null)
+  assert.deepEqual(parsed[1].pin,[22.1,106.2])
   assert.equal(parsed[2].title,'Coffee Hanoi')
   const extraLinks=[
     'https://www.google.com/maps/search/Coffee+Hanoi',
@@ -246,7 +247,7 @@ test('itinerary import authenticates Google accounts, validates Groq output and 
   const extra=(await (await send(signed,JSON.stringify(extraLinks),origin,'parse-places')).json()).places
   assert.deepEqual(extra.map(x=>x.link),extraLinks)
   assert.deepEqual(extra.slice(0,3).map(x=>[x.status,x.title]),[['search','Coffee Hanoi'],['search','Preferred Term'],['search','Second Term']])
-  assert.deepEqual(extra.slice(3).map(x=>x.pin),[null,null,null,[21.03,105.85]])
+  assert.deepEqual(extra.slice(3).map(x=>x.pin),[null,[21,105],null,[21.03,105.85]])
   assert.equal(calls,0)
   assert.equal(tavilyCalls,0)
   mapsLocation='https://evil.example/private'

@@ -65,12 +65,21 @@ export function httpsLink(value: string | undefined) {
   } catch { return '' }
 }
 
+function shortMapsUrl(url:URL) {
+  return (url.hostname==='maps.app.goo.gl' && /^\/[A-Za-z0-9]{5,40}\/?$/.test(url.pathname))
+    || (url.hostname==='goo.gl' && /^\/maps\/[A-Za-z0-9]{5,40}\/?$/.test(url.pathname))
+}
+export function isShortMapsLink(value:string | undefined) {
+  const safe=mapsLink(value)
+  return !!safe && shortMapsUrl(new URL(safe))
+}
+
 export function mapsLink(value: string | undefined) {
   const safe = httpsLink(value)
   if (!safe) return ''
   const url = new URL(safe)
   if (url.port) return ''
-  if (url.hostname === 'maps.app.goo.gl' && /^\/[A-Za-z0-9]{5,40}\/?$/.test(url.pathname)) return safe
+  if (shortMapsUrl(url)) return safe
   return url.hostname === 'www.google.com' && /^\/maps(?:\/|$)/.test(url.pathname) ? safe : ''
 }
 
@@ -91,7 +100,7 @@ export function mapsIdentity(value: string) {
   url.hash = ''
   url.pathname = url.pathname.replace(/\/+$/, '') || '/'
   for (const key of [...url.searchParams.keys()]) {
-    if (url.hostname === 'maps.app.goo.gl' || /^(utm_.+|g_st|entry|g_ep|sa)$/i.test(key)) url.searchParams.delete(key)
+    if (shortMapsUrl(url) || /^(utm_.+|g_st|entry|g_ep|sa)$/i.test(key)) url.searchParams.delete(key)
   }
   url.searchParams.sort()
   return url.href

@@ -325,9 +325,10 @@ function EditDialog({ title, close, children, dirty = false, onDismiss }: { titl
   </dialog>
 }
 
-export function DayEditor({ day, change, places, addPlace, openPlace, editPlace, dayActions, navigation, days, transfer, onOrderConflict, onStopAdded, onStopDeleted, dayImport, dayExport, direct = false }: {
+export function DayEditor({ day, change, places, addPlace, openPlace, editPlace, dayActions, navigation, days, transfer, onOrderConflict, onStopAdded, onStopDeleted, onBackfill, dayImport, dayExport, direct = false }: {
   day: TripDay; change: (day: TripDay, auto?: boolean) => void; onOrderConflict?: (message: string) => void; direct?: boolean; places?: TripPlace[]
   addPlace?: (stop: TripStop, baseStop?: TripStop) => void; openPlace?: (id: string) => void; editPlace?: (id:string)=>void; dayActions?: ReactNode; navigation?: ReactNode; days?: TripDay[]; transfer?: (stop: TripStop, target: string, position: number, copy: boolean) => void
+  onBackfill?: (day:TripDay, places:TripPlace[], signal:AbortSignal)=>void
   onStopAdded?: (dayId:string, stop:TripStop)=>void; onStopDeleted?: (dayId:string, stop:TripStop, index:number)=>void
   dayImport?: { revision: number; dayNumber: number; date: string; disabled: boolean; apply: (revision:number, dayId:string, stops:TripStop[], mode:'append'|'replace', dayData?:{title:string;lodging:string;notes:string;stopOrder:TripDay['stopOrder'] | null}, provenance?:DayProvenance)=>Promise<void> }
   dayExport?: Trip
@@ -414,7 +415,7 @@ export function DayEditor({ day, change, places, addPlace, openPlace, editPlace,
     </div>
     {exporting && dayExport && <DayExport trip={dayExport} dayId={day.id} returnFocus={exportTrigger.current} close={()=>setExporting(false)} copied={()=>showToast('已複製這一天的行程')} />}
     {importBase && dayImport && <AiDayImport sourceTrip={importBase.sourceTrip} targetDayId={importBase.dayId} date={importBase.date} dayNumber={importBase.dayNumber} existingCount={importBase.count} text={importText} setText={setImportText} close={()=>setImportBase(null)} manual={()=>{setImportBase(null);if(day.stops.length<40){const stop=emptyStop();setNewStopId(stop.id);setSelected(stop)}}} apply={(stops,mode,dayData,provenance)=>dayImport.apply(importBase.revision,importBase.dayId,stops,mode,dayData,provenance)} />}
-    <DayRoute day={day} places={places ?? []} />
+    <DayRoute day={day} places={places ?? []} onBackfill={onBackfill} tripKey={dayExport?.id} />
     {day.stops.length > 0 && <label className="trip-stop-sort">排序<select aria-label="排序" value={day.stopOrder ?? 'time'} onChange={async event => {
       const order = event.target.value === 'manual' ? 'manual' : 'time'
       if (order === 'time' && !await confirmAction('切回依時間排序後，行程會依開始時間重新排列。確定切換？')) return

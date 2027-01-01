@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useEffect, useEffectEvent, useMemo, useState, type ReactNode } from 'react'
 import { orderedStops } from './tripModels'
 import { dayMapPoints } from './mapPins'
 import { MapPin } from 'lucide-react'
@@ -14,9 +14,11 @@ class MapError extends Component<{children:ReactNode},{failed:boolean}> {
 const storageKey='journey-day-route-enabled'
 function initialEnabled() { try { return localStorage.getItem(storageKey)==='1' } catch { return false } }
 function isMobile() { return window.matchMedia('(max-width: 767px), (pointer: coarse)').matches }
-export default function DayRoute({day,places}:{day:TripDay;places:TripPlace[]}) {
+export default function DayRoute({day,places,onBackfill,tripKey}:{day:TripDay;places:TripPlace[];tripKey?:string;onBackfill?:(day:TripDay,places:TripPlace[],signal:AbortSignal)=>void}) {
   const [enabled,setEnabled]=useState(initialEnabled)
   const [mobile,setMobile]=useState(isMobile)
+  const runBackfill=useEffectEvent((signal:AbortSignal)=>onBackfill?.(day,places,signal))
+  useEffect(()=>{if(!enabled || !onBackfill)return;const controller=new AbortController();const timer=window.setTimeout(()=>runBackfill(controller.signal),0);return()=>{window.clearTimeout(timer);controller.abort()}},[enabled,day.id,tripKey,!!onBackfill])
   useEffect(()=>{const media=window.matchMedia('(max-width: 767px), (pointer: coarse)');const change=()=>setMobile(media.matches);media.addEventListener('change',change);return()=>media.removeEventListener('change',change)},[])
   const route=enabled ? dayRoute(day,places,mobile ? 3 : 9) : null
   const mapPoints=useMemo(()=>enabled ? dayMapPoints({...day,stops:orderedStops(day)},places) : [],[enabled,day,places])

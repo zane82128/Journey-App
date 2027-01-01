@@ -1,10 +1,13 @@
+import { localCandidatePin, mergeDayPins, pinCandidates } from './pinBackfill'
+import { validPin } from './mapPins'
+import type { MapPin } from './tripModels'
 import { canRestoreDeletedStop } from './toastRestore'
 import { confirmAction } from '../../shared/confirmAction'
 import TripSharingNotifications from './TripSharingNotifications'
 import TripSharingSettings from './TripSharingSettings'
 import { showToast } from '../../shared/toast'
 import { TripSettingsFields } from './TripSettingsFields'
-import { canRestoreWarehousePlace, canSchedulePlace, validWarehousePlace, guideSnapshotKey, mapsIdentity, maxTripDays, mergeStopForPlace, parseTrip, tripDate, tripDateRangeDays, tripDateRangeError } from './tripModels'
+import { canRestoreWarehousePlace, canSchedulePlace, validWarehousePlace, guideSnapshotKey, isShortMapsLink, mapsIdentity, maxTripDays, mergeStopForPlace, parseTrip, tripDate, tripDateRangeDays, tripDateRangeError } from './tripModels'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeft, ArrowUp, CalendarDays, Compass, BriefcaseBusiness, Ellipsis, UserCircle, FileText, Lock, LogIn, LogOut, Plus, ReceiptText, Save, Settings2, Share2, Sparkles, Trash2, X } from 'lucide-react'
 import { googleSignInError, sharedEnabled, signInEditor, signOutEditor, subscribeEditor, type Editor } from '../../services/sharedItinerary'
@@ -16,7 +19,7 @@ import {
 import { closeDialog, revealElement, transitionView } from '../../shared/motion'
 import { downloadTrip, itineraryText } from './tripExport'
 import TripList from './TripList'
-import { aiImportEnabled, type PlaceSuggestion } from '../../services/aiImport'
+import { aiImportEnabled, parsePlaceLinks, type PlaceSuggestion } from '../../services/aiImport'
 import AiPlaceSchedule from '../ai/AiPlaceSchedule'
 import { FavoriteTripButton } from './TripFavorites'
 import { PlacesPanel } from '../guide/TripPlaces'
@@ -277,6 +280,63 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     const base = ownCommit && ownCommit.revision > current.revision ? ownCommit : current
     setDraft(previous => ({ ...(previous ?? base), ...changes }))
   }
+  const pinAttempts=useRef(new Set<string>())
+  const pinWaiters=useRef(new Set<()=>void>())
+  const [,setPinWake]=useState(0)
+  const pinContext=useRef({shown,day,canEdit,conflict,recovery,active:placeView===null && !splitVisible})
+  useLayoutEffect(()=>{
+    pinContext.current={shown,day,canEdit,conflict,recovery,active:placeView===null && !splitVisible}
+    if (!saveInFlight.current) for (const release of [...pinWaiters.current]) release()
+  })
+  function wakePinWaiters() {if(pinWaiters.current.size)setPinWake(value=>value+1)}
+  function waitForPinLayout(signal:AbortSignal) {
+    if(signal.aborted)return Promise.resolve()
+    return new Promise<void>(resolve=>{
+      const release=()=>{pinWaiters.current.delete(release);signal.removeEventListener('abort',release);resolve()}
+      pinWaiters.current.add(release)
+      signal.addEventListener('abort',release,{once:true})
+      wakePinWaiters()
+    })
+  }
+  async function backfillDayPins(sourceDay:TripDay,sourcePlaces:TripPlace[],signal:AbortSignal) {
+    const initial=pinContext.current
+    if (signal.aborted || !initial.canEdit || initial.conflict || initial.recovery || !initial.active || initial.day.id!==sourceDay.id) return
+    const tripId=initial.shown.id
+    const candidates=pinCandidates(sourceDay,sourcePlaces)
+    const pins=new Map<string,MapPin>()
+    const sources=[...new Set(candidates.map(candidate=>candidate.source))]
+    for (const source of sources) {const pin=localCandidatePin(source);if(pin)pins.set(source,pin)}
+    const remote=sources.filter(source=>!pins.has(source) && aiImportEnabled && isShortMapsLink(source))
+      .filter(source=>!pinAttempts.current.has(`${tripId}:${sourceDay.id}:${source}`)).slice(0,40)
+    const keys=remote.map(source=>`${tripId}:${sourceDay.id}:${source}`)
+    keys.forEach(key=>pinAttempts.current.add(key))
+    for(let offset=0;offset<remote.length;offset+=10) {
+      if(signal.aborted) break
+      const batch=remote.slice(offset,offset+10)
+      try {
+        const results=await parsePlaceLinks(batch,signal)
+        results.forEach((result,index)=>{
+          const source=batch[index]
+          if (result.link!==source || !['place','search','unresolved'].includes(result.status) || !Array.isArray(result.pin) || result.pin.length!==2) return
+          const pin={lat:result.pin[0],lng:result.pin[1],sourceUrl:source}
+          if(validPin(pin,source))pins.set(source,pin)
+        })
+      } catch { /* Keep the original link; failed attempts are not retried on render. */ }
+    }
+    do {await waitForPinLayout(signal)} while (saveInFlight.current && !signal.aborted)
+    if(signal.aborted) {keys.forEach(key=>pinAttempts.current.delete(key));return}
+    const latest=pinContext.current
+    if (!latest.canEdit || latest.conflict || latest.recovery || !latest.active || latest.shown.id!==tripId || latest.day.id!==sourceDay.id || saveInFlight.current) {keys.forEach(key=>pinAttempts.current.delete(key));return}
+    if (!mergeDayPins(latest.shown,sourceDay.id,candidates,pins)) return
+    setDraft(previous=>{
+      const current=pinContext.current
+      if (signal.aborted || !current.canEdit || current.conflict || current.recovery || !current.active || current.shown.id!==tripId || current.day.id!==sourceDay.id) return previous
+      const base=previous ?? current.shown
+      if (base.id!==tripId || base.revision!==current.shown.revision) return previous
+      const merged=mergeDayPins(base,sourceDay.id,candidates,pins)
+      return merged ? {...base,...merged} : previous
+    })
+  }
   async function applyDayImport(revision: number, dayId: string, stops: TripStop[], mode: 'append' | 'replace', dayData?: { title:string; lodging:string; notes:string; stopOrder:TripDay['stopOrder'] | null }, provenance?: DayProvenance) {
     const snapshot = dayImportSnapshot.current
     if (!snapshot.canEdit || snapshot.recovery || snapshot.conflict || snapshot.dirty || snapshot.saving || snapshot.pendingDayOrder || saveInFlight.current) throw new Error('TRIP_CHANGED')
@@ -307,7 +367,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     try {
       const saved = await updateTrip({ ...snapshot.current, days }, { dayImport: { dayId, mode, count: stops.length } })
       lastOwnCommit.current = saved; setCommitted(saved); showToast(`已匯入 Day ${snapshot.current.days.findIndex(item => item.id === dayId) + 1}。`)
-    } finally { saveInFlight.current = false; setSaving(false) }
+    } finally { saveInFlight.current = false; setSaving(false);wakePinWaiters() }
   }
   function swipeDay(offset: number) {
     const target = shown.days[dayIndex + offset]
@@ -568,6 +628,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     } finally {
       saveInFlight.current = false
       setSaving(false)
+      wakePinWaiters()
     }
   }
   function showPlacement() {
@@ -760,6 +821,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
     } finally {
       saveInFlight.current = false
       setSaving(false)
+      wakePinWaiters()
     }
   }
   const runAutosave = useEffectEvent(save)
@@ -897,7 +959,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
       </div></dialog>
       <section className="panel planner-day"><DaySwipeStage editable trip={shown} index={dayIndex} choose={swipeDay}>
         <DayCover day={day} index={dayIndex} startDate={shown.startDate} places={shown.places} total={shown.days.length} />
-        <DayEditor dayExport={shown} direct={!editMode} key={day.id} onOrderConflict={message=>{setDayOrderMessage(message);showToast(message,undefined,true)}} onStopAdded={queueStopAdded} onStopDeleted={queueStopDeleted} days={shown.days} transfer={transferStop} dayImport={aiImportEnabled ? { revision:current.revision, dayNumber:dayIndex+1, date:tripDate(shown.startDate,dayIndex), disabled:dirty || saving || !!recovery || conflict || !!pendingDayOrder, apply:applyDayImport } : undefined} navigation={<DayNavigation shown={shown} selected={day.id} choose={setSelected} reorder={canReorderDays ? ids => void saveDayOrder(ids) : undefined} editable addDay={() => addDay(shown.days.length)} ordering={!!pendingDayOrder} />} day={day} change={changeDay} places={shown.places} addPlace={addPlace} openPlace={openPlaces} editPlace={editPlaceFromStop} dayActions={<div className="actions planner-day-actions">
+        <DayEditor onBackfill={backfillDayPins} dayExport={shown} direct={!editMode} key={day.id} onOrderConflict={message=>{setDayOrderMessage(message);showToast(message,undefined,true)}} onStopAdded={queueStopAdded} onStopDeleted={queueStopDeleted} days={shown.days} transfer={transferStop} dayImport={aiImportEnabled ? { revision:current.revision, dayNumber:dayIndex+1, date:tripDate(shown.startDate,dayIndex), disabled:dirty || saving || !!recovery || conflict || !!pendingDayOrder, apply:applyDayImport } : undefined} navigation={<DayNavigation shown={shown} selected={day.id} choose={setSelected} reorder={canReorderDays ? ids => void saveDayOrder(ids) : undefined} editable addDay={() => addDay(shown.days.length)} ordering={!!pendingDayOrder} />} day={day} change={changeDay} places={shown.places} addPlace={addPlace} openPlace={openPlaces} editPlace={editPlaceFromStop} dayActions={<div className="actions planner-day-actions">
           <button className="map planner-secondary" type="button" disabled={shown.days.length >= maxTripDays} onClick={() => addDay(shown.days.length)}><Plus size={16} />新增一天</button>
           <button className="map planner-secondary" type="button" disabled={shown.days.length >= maxTripDays} onClick={() => addDay(dayIndex + 1)}>在這天後插入</button>
           <button className="icon-button" type="button" aria-label="將這天往前移" disabled={dayIndex === 0} onClick={() => moveDay(-1)}><ArrowUp size={17} /></button>

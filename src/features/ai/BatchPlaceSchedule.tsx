@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AiRateLimitError, optimizePlaceBatch, parsePlaceLinks, type PlaceSuggestion } from '../../services/aiImport'
 import { stopCategories, type StopCategory } from '../../shared/stopCategories'
 import { splitScheduleNotes } from '../../shared/splitSchedule'
-import { mapsLink, parseStopTime, type Trip } from '../trips/trips'
+import { isShortMapsLink, mapsLink, parseStopTime, type Trip } from '../trips/trips'
 
 type Row = { link: string; status: 'pending' | 'ready' | 'failed' | 'invalid'; selected: boolean; suggestion?: PlaceSuggestion; message?: string; editedTime?: boolean; editedCategory?: boolean; pin?: [number, number] | null }
 const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -13,7 +13,7 @@ function supported(link: string) {
   const valid = mapsLink(link)
   if (!valid) return false
   const url = new URL(valid)
-  return url.hostname === 'maps.app.goo.gl' || (url.pathname.startsWith('/maps/place/') || url.pathname.startsWith('/maps/search'))
+  return isShortMapsLink(valid) || (url.pathname.startsWith('/maps/place/') || url.pathname.startsWith('/maps/search'))
 }
 function overlaps(day: Trip['days'][number], time: string) {
   const parse = (value: string) => {
