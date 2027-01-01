@@ -31,8 +31,8 @@ export default function DayRoute({day,places,onBackfill,tripKey}:{day:TripDay;pl
       {points.length>0 && <p>{'\u7bad\u982d\u70ba\u884c\u9032\u65b9\u5411\u30fb\u76f4\u7dda\u9023\u63a5\u793a\u610f\uff0c\u5be6\u969b\u9053\u8def\u4ee5 Google Maps \u70ba\u6e96\u3002'}</p>}
 
       {route.url ? <a className="map day-route-link" href={route.url} target="_blank" rel="noopener noreferrer"><MapPin size={18} aria-hidden="true" />{'\u5728 Google Maps \u770b\u4eca\u65e5\u8def\u7dda'}</a> : <button className="map day-route-link" type="button" disabled><MapPin size={18} aria-hidden="true" />{'\u5728 Google Maps \u770b\u4eca\u65e5\u8def\u7dda'}</button>}
-      {route.tooLong ? <p>{'\u8d77\u9ede\u6216\u7d42\u9ede\u5730\u5740\u904e\u9577\uff0c\u7121\u6cd5\u7522\u751f\u8def\u7dda\u9023\u7d50\u3002'}</p> : !route.url && <p>{'\u81f3\u5c11\u9700\u8981\u5169\u500b\u6709\u5730\u5740\u7684\u884c\u7a0b\u9805\u76ee\u624d\u80fd\u5efa\u7acb\u8def\u7dda\u3002'}</p>}
-      {route.missing>0 && <p>{`${route.missing} \u500b\u884c\u7a0b\u9805\u76ee\u7f3a\u5c11\u53ef\u78ba\u8a8d\u7684\u5730\u5740\uff0c\u5df2\u7565\u904e\u3002`}</p>}
+      {route.tooLong ? <p>{'\u8d77\u9ede\u6216\u7d42\u9ede\u5730\u5740\u904e\u9577\uff0c\u7121\u6cd5\u7522\u751f\u8def\u7dda\u9023\u7d50\u3002'}</p> : !route.url && <p>{'\u81f3\u5c11\u9700\u8981\u5169\u500b\u6709\u5730\u5740\u6216\u5ea7\u6a19\u7684\u884c\u7a0b\u9805\u76ee\u624d\u80fd\u5efa\u7acb\u8def\u7dda\u3002'}</p>}
+      {route.missing>0 && <p>{`${route.missing} \u500b\u884c\u7a0b\u9805\u76ee\u7f3a\u5c11\u53ef\u78ba\u8a8d\u7684\u5730\u5740\u6216\u5ea7\u6a19\uff0c\u5df2\u7565\u904e\u3002`}</p>}
       {route.omitted>0 && <p>{`\u56e0\u4e2d\u7e7c\u7ad9\u6578\u6216\u9023\u7d50\u9577\u5ea6\u9650\u5236\uff0c\u7565\u904e ${route.omitted} \u500b\u4e2d\u7e7c\u7ad9\uff1b\u7d42\u9ede\u4e0d\u8b8a\u3002`}</p>}
     </div>}
   </section>

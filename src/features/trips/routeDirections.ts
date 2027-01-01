@@ -1,3 +1,4 @@
+import { dayMapPoints } from './mapPins'
 import { orderedStops, type TripDay, type TripPlace } from './tripModels'
 
 // A free-text stop may be a venue name rather than an address. Only use it
@@ -12,9 +13,13 @@ function stopAddress(value: string): string {
 }
 
 export function dayRoute(day: TripDay, places: TripPlace[], maxWaypoints: number) {
-  const addresses = orderedStops(day).map(stop => {
+  const stops = orderedStops(day)
+  const pins = dayMapPoints({ ...day, stops }, places)
+  const addresses = stops.map((stop,index) => {
     const place = places.find(item => item.id === stop.placeId)
-    return stopAddress(place?.address ?? '') || stopAddress(stop.location)
+    const address = stopAddress(place?.address ?? '') || stopAddress(stop.location)
+    const pin = pins[index].pin
+    return address || (pin ? `${pin.lat},${pin.lng}` : '')
   })
   const missing = addresses.filter(address => !address).length
   const valid = addresses.filter(Boolean)
