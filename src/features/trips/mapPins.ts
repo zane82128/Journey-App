@@ -6,22 +6,25 @@ export function validPin(pin: unknown, sourceUrl: string): pin is MapPin {
   const p=pin as MapPin
   return Number.isFinite(p.lat) && Math.abs(p.lat)<=90 && Number.isFinite(p.lng) && Math.abs(p.lng)<=180 && !!mapsLink(sourceUrl) && p.sourceUrl===sourceUrl
 }
-// A pin is accepted only from the data segment of a Google Maps place path;
-// @ viewport coordinates and search URLs are deliberately ignored.
+// Prefer an explicit place pin; fall back to coordinates in a Google Maps
+// pathname when no explicit pin is present. Query strings are never parsed.
 export function localMapPin(raw: string): MapPin | undefined {
   const sourceUrl=raw.trim(),safe=mapsLink(sourceUrl)
   if (!safe) return
   try {
     const url=new URL(safe)
+    if (url.hostname!=='www.google.com') return
     const place=/^\/maps\/place\/[^/]+/.exec(url.pathname)
-    if (url.hostname!=='www.google.com' || !place) return
-    const data=url.pathname.slice(place[0].length).split('/').find(segment=>segment.startsWith('data='))
-    const match=data?.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/)
+    const data=place && url.pathname.slice(place[0].length).split('/').find(segment=>segment.startsWith('data='))
+    const explicit=data && /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/.exec(data)
+    const fallback=/(?:^|\/)@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?=,|\/|$)/.exec(url.pathname)
+    const match=explicit || fallback
     if (!match) return
     const pin={lat:Number(match[1]),lng:Number(match[2]),sourceUrl}
     return validPin(pin,sourceUrl) ? pin : undefined
   } catch { return }
 }
+
 export async function resolveMapPin(raw:string, signal:AbortSignal):Promise<MapPin | undefined> {
   const sourceUrl=raw.trim(),local=localMapPin(sourceUrl)
   if (local) return local
