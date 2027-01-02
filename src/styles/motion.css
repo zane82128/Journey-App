@@ -246,3 +246,11 @@ html[data-motion-scope="route"] .trip-toolbar-inner { view-transition-name:trip-
 [data-swipe-row]:not([data-swipe-open="true"]):not(:has([data-dragging="true"])) { overflow:visible; }
 .gesture-tool-handle { display:none; }
 @media(max-width:39.999rem) { .gesture-tool-handle { display:block; height:24px; margin-top:-.5rem; } }
+
+/* Keep the floating bottom nav above tab-switch transition snapshots. */
+@media(max-width:39.999rem) {
+  html[data-motion-scope="content"] .trip-workspace .trip-section-nav { view-transition-name:trip-bottom-nav; }
+  ::view-transition-group(trip-bottom-nav) { z-index:40; animation:none; }
+  ::view-transition-old(trip-bottom-nav) { animation:none; opacity:0; }
+  ::view-transition-new(trip-bottom-nav) { animation:none; opacity:1; }
+}
