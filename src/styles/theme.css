@@ -354,3 +354,6 @@ body:has(.date-order-dialog[open]) .day-order-toast {display:none;}
 
 .planner-main .stop-reorder-grip { color:#344e40; }
 .planner-main .stop-reorder-grip svg { width:30px; height:30px; stroke-width:3; }
+
+.trip-inline-extra > button { border:0; background:transparent; padding:0; color:inherit; font:inherit; cursor:pointer; }
+.trip-inline-extra p a, .trip-day-extra p a { color:var(--theme-primary); text-decoration:underline; text-underline-offset:3px; font-weight:600; }

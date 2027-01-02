@@ -486,11 +486,13 @@ function InlineDayField({ field, value, apply }: { field: 'lodging' | 'notes'; v
     requestAnimationFrame(() => trigger.current?.focus())
   }
   return <div>
-    <button ref={trigger} className="trip-edit-extra trip-inline-extra" type="button" aria-expanded={!!draft}
-      onClick={() => { if (draft) close(); else setDraft({ base: value, value }) }}>
-      <span>{field === 'lodging' ? <BedDouble size={19} aria-hidden="true" /> : <StickyNote size={19} aria-hidden="true" />}<strong>{label}</strong></span>
-      <p>{value ? <LinkedText value={value} /> : `新增${label}`}</p>
-    </button>
+    <div className="trip-edit-extra trip-inline-extra">
+      <button ref={trigger} type="button" aria-expanded={!!draft} aria-label={`編輯${label}`}
+        onClick={() => { if (draft) close(); else setDraft({ base: value, value }) }}>
+        <span>{field === 'lodging' ? <BedDouble size={19} aria-hidden="true" /> : <StickyNote size={19} aria-hidden="true" />}<strong>{label}</strong></span>
+      </button>
+      <p onClick={() => { if (!draft) setDraft({ base: value, value }) }}>{value ? <LinkedText value={value} /> : `新增${label}`}</p>
+    </div>
     {draft && <form className="trip-inline-editor" onSubmit={event => {
       event.preventDefault()
       if (conflict) return
