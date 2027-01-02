@@ -453,6 +453,25 @@ export function DayEditor({ day, change, places, addPlace, openPlace, editPlace,
   </section>
 }
 
+function LinkedText({ value }: { value: string }) {
+  const urlPattern = /https?:\/\/[^\s]+/g
+  const lines = value.split('\n')
+  const firstUrl = value.match(urlPattern)?.[0]
+  return <>{lines.map((line, index) => {
+    const trimmed = line.trim()
+    if (!trimmed) return null
+    if (/^https?:\/\/\S+$/.test(trimmed)) return null
+    const parts = line.split(/(https?:\/\/[^\s]+)/g)
+    const content = parts.map((part, partIndex) => /^https?:\/\//.test(part)
+      ? <a key={partIndex} href={part} target="_blank" rel="noreferrer" onClick={event => event.stopPropagation()}>{part}</a>
+      : part)
+    const isName = index === lines.findIndex(entry => entry.trim() && !/^https?:\/\/\S+$/.test(entry.trim()))
+    return <span key={index} style={{ display: 'block' }}>{isName && firstUrl && parts.length === 1
+      ? <a href={firstUrl} target="_blank" rel="noreferrer" onClick={event => event.stopPropagation()}>{line}</a>
+      : content}</span>
+  })}</>
+}
+
 function InlineDayField({ field, value, apply }: { field: 'lodging' | 'notes'; value: string; apply: (value: string) => void }) {
   const label = field === 'lodging' ? '住宿' : '備註'
   const [draft, setDraft] = useState<{ base: string; value: string } | null>(null)
@@ -470,7 +489,7 @@ function InlineDayField({ field, value, apply }: { field: 'lodging' | 'notes'; v
     <button ref={trigger} className="trip-edit-extra trip-inline-extra" type="button" aria-expanded={!!draft}
       onClick={() => { if (draft) close(); else setDraft({ base: value, value }) }}>
       <span>{field === 'lodging' ? <BedDouble size={19} aria-hidden="true" /> : <StickyNote size={19} aria-hidden="true" />}<strong>{label}</strong></span>
-      <p>{value || `新增${label}`}</p>
+      <p>{value ? <LinkedText value={value} /> : `新增${label}`}</p>
     </button>
     {draft && <form className="trip-inline-editor" onSubmit={event => {
       event.preventDefault()
@@ -617,8 +636,8 @@ export function DayDetails({ day, index, startDate, places, openPlace, navigatio
     {day.stops.length ? <ol className="planner-timeline">{orderedStops(day).map(stop =>
       <TimelineStop key={stop.id} stop={stop} place={places.find(entry => entry.id === stop.placeId)} openPlace={openPlace} revealed={revealed?.id === stop.id ? revealed.side : 0} reveal={openPlace ? side => setRevealed(side ? {id: stop.id, side} : null) : undefined} />
     )}</ol> : <p>尚未安排活動。</p>}
-    {day.lodging && <aside className="trip-day-extra"><h3><BedDouble size={19} aria-hidden="true" />住宿</h3><p>{day.lodging}</p></aside>}
-    {day.notes && <aside className="trip-day-extra"><h3><StickyNote size={19} aria-hidden="true" />備註</h3><p>{day.notes}</p></aside>}
+    {day.lodging && <aside className="trip-day-extra"><h3><BedDouble size={19} aria-hidden="true" />住宿</h3><p><LinkedText value={day.lodging} /></p></aside>}
+    {day.notes && <aside className="trip-day-extra"><h3><StickyNote size={19} aria-hidden="true" />備註</h3><p><LinkedText value={day.notes} /></p></aside>}
   </section>
 }
 
