@@ -107,12 +107,12 @@ html:has(.trip-workspace) { scroll-padding-top:6rem; }
   .planner-header .planner-email { max-width:min(40vw,12rem); }
   .trip-workspace .trip-toolbar { margin-inline:-.75rem; border-radius:0; }
   .trip-toolbar-inner { gap:.4rem; padding-inline:.4rem; }
-  .trip-workspace[data-editing="false"] { padding-bottom:calc(5.25rem + env(safe-area-inset-bottom)); }
+  .trip-workspace[data-editing="false"] { padding-bottom:calc(6.5rem + env(safe-area-inset-bottom)); }
   .trip-workspace[data-editing="true"] { padding-bottom:calc(10rem + env(safe-area-inset-bottom)); }
   .trip-workspace .trip-toolbar .trip-section-nav {
     position:fixed; inset:auto .65rem calc(.55rem + env(safe-area-inset-bottom)) .65rem;
-    border-radius:1.65rem; padding:.3rem; background:#f2f3edef; border:1px solid #fff;
-    box-shadow:0 5px 24px #243f3532; z-index:10;
+    border-radius:1.65rem; padding:.3rem; background:#f2f3ed; border:1px solid #fff;
+    box-shadow:0 5px 24px #243f3532; z-index:30;
   }
   .trip-workspace .trip-section-nav .trip-toolbar-popover { top:auto; bottom:calc(100% + .5rem); max-height:70dvh; overflow:auto; }
   .trip-workspace .trip-toolbar-actions .trip-toolbar-popover { max-height:75dvh; overflow:auto; }
