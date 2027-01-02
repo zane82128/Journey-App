@@ -6,10 +6,11 @@ import { confirmAction } from '../../shared/confirmAction'
 import TripSharingNotifications from './TripSharingNotifications'
 import TripSharingSettings from './TripSharingSettings'
 import { showToast } from '../../shared/toast'
+import { forceUpdateApp } from '../../shared/updateApp'
 import { TripSettingsFields } from './TripSettingsFields'
 import { canRestoreWarehousePlace, canSchedulePlace, validWarehousePlace, guideSnapshotKey, isShortMapsLink, mapsIdentity, maxTripDays, mergeStopForPlace, parseTrip, tripDate, tripDateRangeDays, tripDateRangeError } from './tripModels'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowLeft, ArrowUp, CalendarDays, Compass, BriefcaseBusiness, Ellipsis, UserCircle, FileText, Lock, LogIn, LogOut, Plus, ReceiptText, Save, Settings2, Share2, Sparkles, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowUp, CalendarDays, Compass, BriefcaseBusiness, Ellipsis, UserCircle, FileText, Lock, LogIn, LogOut, Plus, ReceiptText, RefreshCw, Save, Settings2, Share2, Sparkles, Trash2, X } from 'lucide-react'
 import { googleSignInError, sharedEnabled, signInEditor, signOutEditor, subscribeEditor, type Editor } from '../../services/sharedItinerary'
 import {
   deleteTrip, detachPlace, emptyDay, emptyPlace, emptyStop, hanoiTripId, httpsLink, mapsLink, maxTripPlaces,
@@ -892,6 +893,7 @@ function TripWorkspace({ trip, isOwner, uid, editMode, openSettings, canEdit, ac
               : <a href={tripLink(current.id, true)}><Settings2 size={17} />編輯分享權限</a>)}
             {!isOwner && uid && (member || current.sharing !== 'private') && <FavoriteTripButton uid={uid} id={current.id} />}
             {current.id === hanoiTripId && <a href="#trip-info"><FileText size={17} />河內旅遊資料</a>}
+            <button type="button" onClick={() => void forceUpdateApp()}><RefreshCw size={17}/>檢查更新</button>
 
 
         </TripToolbarMenu>
